@@ -135,6 +135,8 @@ public class WindowManager: ObservableObject {
 
     @Published public var windows: [WindowItem] = []
     @Published public var selectedIndex: Int = 0
+    @Published public var topVisibleRow: Int = 0
+    @Published public var overlaySessionID: Int = 0
     @Published public var isVisible: Bool = false
     @Published public var currentLayout: AltTabLayout = .standard
     @Published public var hasScreenRecording: Bool = false
@@ -397,15 +399,57 @@ public class WindowManager: ObservableObject {
         }
     }
 
+    /// Pure viewport-window scroll calculation: only scrolls when the selected row leaves
+    /// `[currentTopRow, currentTopRow + visibleRows - 1]`. Keeps row 0 pinned at the top
+    /// while navigating visible rows instead of prematurely centering and pushing row 0 off-screen.
+    public static func updatedTopVisibleRow(
+        currentTopRow: Int,
+        selectedIndex: Int,
+        columns: Int,
+        totalRows: Int,
+        visibleRows: Int
+    ) -> Int {
+        let safeCols = max(1, columns)
+        let safeVisible = max(1, visibleRows)
+        let maxTop = max(0, totalRows - safeVisible)
+        guard maxTop > 0 else { return 0 }
+
+        let selectedRow = max(0, selectedIndex) / safeCols
+        let clampedTop = min(max(0, currentTopRow), maxTop)
+
+        if selectedRow < clampedTop {
+            return selectedRow
+        }
+        if selectedRow >= clampedTop + safeVisible {
+            return min(maxTop, selectedRow - safeVisible + 1)
+        }
+        return clampedTop
+    }
+
+    private func syncTopVisibleRow(resetToSelection: Bool = false) {
+        let next = Self.updatedTopVisibleRow(
+            currentTopRow: resetToSelection ? 0 : topVisibleRow,
+            selectedIndex: selectedIndex,
+            columns: currentLayout.columns,
+            totalRows: currentLayout.totalRows,
+            visibleRows: currentLayout.visibleRows
+        )
+        if topVisibleRow != next {
+            topVisibleRow = next
+        }
+    }
+
     public func selectNext() {
         guard !windows.isEmpty else { return }
         selectedIndex = (selectedIndex + 1) % windows.count
+        syncTopVisibleRow()
         previewSelectedWindow()
     }
 
     public func selectPrevious() {
         guard !windows.isEmpty else { return }
         selectedIndex = (selectedIndex - 1 + windows.count) % windows.count
+        syncTopVisibleRow()
         previewSelectedWindow()
     }
 
@@ -419,6 +463,7 @@ public class WindowManager: ObservableObject {
             let target = selectedIndex + ((windows.count - 1 - selectedIndex) / columns) * columns
             selectedIndex = min(target, windows.count - 1)
         }
+        syncTopVisibleRow()
         previewSelectedWindow()
     }
 
@@ -431,6 +476,7 @@ public class WindowManager: ObservableObject {
             // Wrap to top row in same column
             selectedIndex = selectedIndex % columns
         }
+        syncTopVisibleRow()
         previewSelectedWindow()
     }
 
@@ -578,7 +624,7 @@ public class WindowManager: ObservableObject {
         let isPortrait = safeW < safeH
 
         let hPadding: CGFloat = 36 // 18pt each side
-        let vPadding: CGFloat = 92 // Header ~44 + Footer ~36 + Vertical padding ~12
+        let vPadding: CGFloat = 104 // Header + Footer + VStack spacing + scroll vertical padding
         let colSpacing: CGFloat = 12
         let rowSpacing: CGFloat = 12
         let cardRatio: CGFloat = 260.0 / 188.0 // 1.383
@@ -682,6 +728,8 @@ public class WindowManager: ObservableObject {
 
         let layout = Self.computeLayout(windowCount: windows.count, screenRect: screenVisibleFrame)
         self.currentLayout = layout
+        self.syncTopVisibleRow(resetToSelection: true)
+        self.overlaySessionID &+= 1
 
         let totalWidth = layout.panelWidth
         let totalHeight = layout.panelHeight

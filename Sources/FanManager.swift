@@ -1,394 +1,359 @@
 import Foundation
-import IOKit
 import AppKit
+import Combine
 
-// MARK: - Direct AppleSMC Fan Telemetry Reader (Zero Process Spawn, 0% CPU)
-
-private final class SMCFanReader {
-    private var conn: io_connect_t = 0
-
-    init() {
-        let svc = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSMC"))
-        guard svc != 0 else { return }
-        if IOServiceOpen(svc, mach_task_self_, 0, &conn) != KERN_SUCCESS { conn = 0 }
-        IOObjectRelease(svc)
-    }
-
-    deinit { if conn != 0 { IOServiceClose(conn) } }
-
-    private static func fourCC(_ s: String) -> UInt32 { s.utf8.reduce(0) { $0 << 8 | UInt32($1) } }
-
-    private func readBytes(key: String, size: UInt32) -> [UInt8]? {
-        guard conn != 0 else { return nil }
-        var inp = [UInt8](repeating: 0, count: 80)
-        let code = Self.fourCC(key)
-        withUnsafeBytes(of: code) { inp.replaceSubrange(0..<4, with: $0) }
-        withUnsafeBytes(of: size) { inp.replaceSubrange(28..<32, with: $0) }
-        inp[42] = 5 // kSMCReadKey
-        var out = [UInt8](repeating: 0, count: 80)
-        var outSize = 80
-        let kr = IOConnectCallStructMethod(conn, 2, inp, 80, &out, &outSize)
-        guard kr == KERN_SUCCESS && out[40] == 0 else { return nil }
-        return Array(out[48..<48 + Int(size)])
-    }
-
-    func readFanCount() -> Int {
-        guard let b = readBytes(key: "FNum", size: 1), let count = b.first else { return 0 }
-        return Int(count)
-    }
-
-    func readFloat(key: String) -> Double {
-        guard let b = readBytes(key: key, size: 4), b.count == 4 else { return 0 }
-        let bits = b.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }
-        let val = Double(Float(bitPattern: bits))
-        return val.isFinite && val >= 0 ? val : 0
-    }
-}
-
-/// Điều khiển tốc độ quạt (Apple Silicon M1–M5 Air/Pro/Max/Ultra) theo kiểu iStat Menus:
-/// System Controlled / Medium / High / thanh trượt thủ công.
-/// Đọc trực tiếp qua IOKit AppleSMC (0 tiến trình con); ghi đồng bộ toàn bộ quạt qua helper `displaycontrol-power`.
 @MainActor
 public final class FanManager: ObservableObject {
     public static let shared = FanManager()
-
-    public enum Mode: Equatable {
-        case system
-        case medium
-        case high
-        case manual
-    }
-
-    nonisolated private static let requiredHelperVersion = PrivilegedHelper.requiredVersion
-    nonisolated private static let helperPath = PrivilegedHelper.powerPath
-    private static let safetyTempOn = 90.0
-    private static let safetyTempOff = 80.0
-
-    @Published public private(set) var fanCount: Int = 0
-    @Published public private(set) var minRPM: Double = 0
-    @Published public private(set) var maxRPM: Double = 0
-    @Published public private(set) var currentRPM: Double = 0
+    public enum Mode: Equatable, Sendable { case system, medium, high, manual, curve, unknown }
+    @Published public private(set) var fanCount = 0
+    @Published public private(set) var minRPM = 0.0
+    @Published public private(set) var maxRPM = 0.0
+    @Published public private(set) var currentRPM = 0.0
+    @Published public private(set) var isRPMAvailable = false
     @Published public private(set) var mode: Mode = .system
-    /// Tốc độ đích đang áp dụng (RPM) khi không ở System.
-    @Published public private(set) var targetRPM: Double = 0
-    @Published public private(set) var isHelperReady: Bool = false
-    @Published public private(set) var isBusy: Bool = false
-    @Published public private(set) var errorMessage: String? = nil
-    @Published public private(set) var safetyTripped: Bool = false
+    @Published public private(set) var targetRPM = 0.0
+    @Published public private(set) var isHelperReady = false
+    @Published public private(set) var isBusy = false
+    @Published public private(set) var errorMessage: String?
+    @Published public private(set) var safetyTripped = false
+    @Published public var sliderPercent = 50.0
+    @Published public var isDragging = false
+    @Published public var curveProfile: FanCurveProfile = FanCurveProfile.load() {
+        didSet { curveProfile.save() }
+    }
+    @Published public var isCurveEditorExpanded = false
+    @Published public private(set) var lastCurveTempC: Double? = nil
+    private var lastAppliedCurvePercent: Double? = nil
 
-    // UI View State (Stored here to prevent CommandLineTools SwiftUIMacros @State crash)
-    @Published public var sliderPercent: Double = 50
-    @Published public var isDragging: Bool = false
-
-    public var isAvailable: Bool { fanCount > 0 && maxRPM > 0 }
-
-    private let smcReader = SMCFanReader()
-    private var fanRanges: [(min: Double, max: Double)] = []
+    public var isAvailable: Bool { fanCount > 0 && !channels.isEmpty && channels.allSatisfy(\.hasValidRange) }
+    public var needsSafetyMonitoring: Bool { fanCount > 0 && (manualRequested || mode != .system || safetyTripped) }
+    var isPolling: Bool { pollTimer != nil }
+    private let core: FanControlCore
+    private let queue = DispatchQueue(label: "com.hypermac.fan.control", qos: .userInitiated)
+    private var channels: [FanChannel] = []
+    private var token: UInt64 = 0
     private var pollTimer: Timer?
-    private var smcPath: String?
     private var pendingApply: DispatchWorkItem?
     private var isPopoverVisible = false
+    private var manualRequested = false
+    private var pollInFlight = false
+    private var isSleeping = false
+    private var shuttingDown = false
+    private var ownsObservers = false
 
-    public var needsSafetyMonitoring: Bool { isAvailable && (mode != .system || safetyTripped) }
-
-    private init() {
-        smcPath = FanManager.locateSMC()
-        refreshStatic()
-        refreshRPM()
-        checkHelper()
-        let nc = NSWorkspace.shared.notificationCenter
-        nc.addObserver(self, selector: #selector(willSleep), name: NSWorkspace.willSleepNotification, object: nil)
-        nc.addObserver(self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
-        startPolling()
-        // Khởi động luôn ở System: nếu bản trước crash giữa chừng, trả toàn bộ quạt về auto.
-        if isAvailable { restoreAllFansAutoAsync() }
+    init(hardware: any FanHardware = SMCFanHardware(), start: Bool = true) {
+        core = FanControlCore(hardware: hardware)
+        token = core.begin()
+        if start {
+            ownsObservers = true
+            let nc = NSWorkspace.shared.notificationCenter
+            nc.addObserver(self, selector: #selector(willSleep), name: NSWorkspace.willSleepNotification, object: nil)
+            nc.addObserver(self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
+            refreshHardware(restore: true)
+        }
     }
-
-    // MARK: - Percent <-> RPM
-
+    deinit {
+        pollTimer?.invalidate()
+        pendingApply?.cancel()
+        if ownsObservers { NSWorkspace.shared.notificationCenter.removeObserver(self) }
+    }
     public func percent(forRPM rpm: Double) -> Int {
-        guard maxRPM > 0 else { return 0 }
-        return Int((rpm / maxRPM * 100).rounded())
+        guard maxRPM > 0, rpm.isFinite else { return 0 }
+        return Int(min(max((rpm / maxRPM * 100).rounded(), 0), 100))
     }
-
     public var minPercent: Int { percent(forRPM: minRPM) }
-
     public func rpm(forPercent pct: Double) -> Double {
-        let raw = maxRPM * pct / 100
-        return min(max(raw, minRPM), maxRPM)
+        guard pct.isFinite else { return minRPM }
+        return min(max(maxRPM * min(max(pct, 0), 100) / 100, minRPM), maxRPM)
     }
-
     public var mediumRPM: Double { rpm(forPercent: 50) }
     public var highRPM: Double { rpm(forPercent: 80) }
 
-    // MARK: - Public actions
-
     public func selectSystem() {
-        pendingApply?.cancel()
-        mode = .system
-        targetRPM = 0
+        guard !shuttingDown else { return }
+        cancelPending()
+        manualRequested = false
+        lastAppliedCurvePercent = nil
+        isBusy = fanCount > 0
         errorMessage = nil
-        restoreAllFansAutoAsync()
+        syncPolling()
+        let captured = token, ids = channels.map(\.id), core = self.core
+        queue.async { [weak self] in
+            guard core.isCurrent(captured) else { return }
+            let restored = core.restore(fans: ids)
+            DispatchQueue.main.async {
+                guard let self, core.isCurrent(captured) else { return }
+                self.finishRestore(restored)
+            }
+        }
+    }
+    public func selectMedium() { lastAppliedCurvePercent = nil; request(rpm: mediumRPM, mode: .medium) }
+    public func selectHigh() { lastAppliedCurvePercent = nil; request(rpm: highRPM, mode: .high) }
+    public func setManual(rpm: Double) { lastAppliedCurvePercent = nil; request(rpm: rpm, mode: .manual, delay: 0.35) }
+
+    /// Kích hoạt chế độ Đường cong nhiệt độ → tốc độ quạt (tự động điều tiết theo mẫu nhiệt thô mỗi 2.5s).
+    public func selectCurve() {
+        guard !shuttingDown, !isSleeping, isAvailable else { return }
+        guard isHelperReady else {
+            errorMessage = tr("Cần cập nhật helper để điều khiển quạt an toàn.", "Update the helper to control fans safely.")
+            return
+        }
+        guard mode != .unknown else { errorMessage = unconfirmedMessage; return }
+        guard !safetyTripped else {
+            errorMessage = tr("Nhiệt độ chưa an toàn hoặc chưa đọc được cảm biến. Giữ quạt ở chế độ Hệ thống.",
+                              "Temperature is unsafe or sensors are unavailable. Keep fans under system control.")
+            return
+        }
+        cancelPending()
+        mode = .curve
+        isCurveEditorExpanded = true
+        lastAppliedCurvePercent = nil
+        errorMessage = nil
+        syncPolling()
+        evaluateCurveNow()
     }
 
-    public func selectMedium() { apply(rpm: mediumRPM, as: .medium) }
-    public func selectHigh() { apply(rpm: highRPM, as: .high) }
+    public func updateCurveNode(id: UUID, tempC: Double? = nil, speedPercent: Double? = nil) {
+        var nodes = curveProfile.nodes
+        guard let idx = nodes.firstIndex(where: { $0.id == id }) else { return }
+        if let tempC { nodes[idx].tempC = min(max(tempC, 30), 89) }
+        if let speedPercent { nodes[idx].speedPercent = min(max(speedPercent, 0), 100) }
+        curveProfile = FanCurveProfile(source: curveProfile.source, nodes: nodes)
+        if mode == .curve {
+            lastAppliedCurvePercent = nil
+            evaluateCurveNow()
+        }
+    }
 
-    /// Gọi liên tục khi kéo thanh trượt; debounce để không gọi sudo mỗi pixel.
-    public func setManual(rpm: Double) {
-        let clamped = min(max(rpm.rounded(), minRPM), maxRPM)
-        mode = .manual
-        targetRPM = clamped
-        pendingApply?.cancel()
+    public func setCurveSource(_ source: FanThermalSource) {
+        curveProfile.source = source
+        if mode == .curve {
+            lastAppliedCurvePercent = nil
+            evaluateCurveNow()
+        }
+    }
+
+    public func resetCurveToDefault() {
+        curveProfile = .defaultProfile
+        if mode == .curve {
+            lastAppliedCurvePercent = nil
+            evaluateCurveNow()
+        }
+    }
+
+    private func evaluateCurveNow() {
+        guard mode == .curve, !isBusy, !isSleeping, !shuttingDown, isAvailable else { return }
+        let core = self.core, source = self.curveProfile.source, profile = self.curveProfile
+        queue.async { [weak self] in
+            let sample = core.hardware.temperature()
+            DispatchQueue.main.async {
+                guard let self, self.mode == .curve, !self.shuttingDown else { return }
+                let fresh = sample?.isFresh(at: ProcessInfo.processInfo.systemUptime) == true
+                guard let sample, fresh, sample.peak < 90,
+                      let sourceTemp = sample.temperature(for: source) else {
+                    self.safetyTripped = true
+                    self.selectSystem()
+                    self.errorMessage = tr("Nhiệt độ cao hoặc mất dữ liệu cảm biến: đang trả quạt về Hệ thống.",
+                                           "High temperature or missing sensors: restoring automatic control.")
+                    return
+                }
+                self.lastCurveTempC = sourceTemp
+                let desiredPct = profile.targetPercent(forTempC: sourceTemp)
+                guard FanCurveProfile.shouldApplyNewTarget(currentPercent: self.lastAppliedCurvePercent, desiredPercent: desiredPct) else {
+                    return
+                }
+                self.lastAppliedCurvePercent = desiredPct
+                self.request(rpm: self.rpm(forPercent: desiredPct), mode: .curve)
+            }
+        }
+    }
+
+    private func cancelPending() {
+        pendingApply?.cancel(); pendingApply = nil
+        token = core.begin()
+    }
+    private func request(rpm: Double, mode desired: Mode, delay: TimeInterval = 0) {
+        guard !shuttingDown, !isSleeping, isAvailable, rpm.isFinite else { return }
+        guard isHelperReady else {
+            errorMessage = tr("Cần cập nhật helper để điều khiển quạt an toàn.", "Update the helper to control fans safely.")
+            return
+        }
+        guard mode != .unknown else { errorMessage = unconfirmedMessage; return }
+        guard !safetyTripped else {
+            errorMessage = tr("Nhiệt độ chưa an toàn hoặc chưa đọc được cảm biến. Giữ quạt ở chế độ Hệ thống.",
+                              "Temperature is unsafe or sensors are unavailable. Keep fans under system control.")
+            return
+        }
+        cancelPending()
+        let captured = token, snapshot = channels, ratio = maxRPM > 0 ? rpm / maxRPM : 0, core = self.core
+        manualRequested = true
+        isBusy = true
+        errorMessage = nil
+        syncPolling()
         let work = DispatchWorkItem { [weak self] in
-            Task { @MainActor in self?.apply(rpm: clamped, as: .manual) }
+            guard core.isCurrent(captured) else { return }
+            self?.queue.async { [weak self] in
+                let result = core.apply(ratio: ratio, channels: snapshot, token: captured)
+                DispatchQueue.main.async {
+                    guard let self, core.isCurrent(captured) else { return }
+                    self.pendingApply = nil
+                    self.manualRequested = false
+                    self.isBusy = false
+                    appLog("FanControl: operation=\(captured) result=\(result)")
+                    switch result {
+                    case .applied:
+                        self.mode = desired
+                        self.targetRPM = min(max(rpm.rounded(), self.minRPM), self.maxRPM)
+                    case .restoredAfterFailure, .unsafeTemperature:
+                        self.mode = .system; self.targetRPM = 0
+                        self.safetyTripped = result == .unsafeTemperature
+                        self.errorMessage = tr("Không áp dụng được tốc độ an toàn; đã xác nhận quạt về Hệ thống.",
+                                               "Could not safely apply the speed; fans are confirmed under system control.")
+                    case .unconfirmed, .unsafeTemperatureUnconfirmed:
+                        self.mode = .unknown; self.targetRPM = 0; self.safetyTripped = true
+                        self.errorMessage = self.unconfirmedMessage
+                    case .superseded, .automatic: break
+                    }
+                    self.syncPolling()
+                }
+            }
         }
         pendingApply = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
+    private var unconfirmedMessage: String {
+        tr("Chưa xác nhận được quạt về Hệ thống. Bấm Hệ thống để thử lại; kiểm tra helper.",
+           "Could not confirm automatic fan control. Click System to retry and check the helper.")
+    }
+    private func finishRestore(_ confirmed: Bool) {
+        isBusy = false; manualRequested = false; targetRPM = 0
+        mode = confirmed ? .system : .unknown
+        if !confirmed { errorMessage = unconfirmedMessage }
+        else if !safetyTripped { errorMessage = nil }
+        syncPolling()
+    }
     public func installHelperIfNeeded() {
         guard !isHelperReady else { return }
         BatteryManager.shared.installHelper { [weak self] _ in
-            Task { @MainActor in self?.checkHelper() }
+            Task { @MainActor in self?.refreshHardware(restore: true) }
         }
     }
+    public func checkHelper() { refreshHardware(restore: false) }
 
-    /// Gọi khi thoát app (đồng bộ cho tất cả quạt 0..<fanCount).
-    public func restoreSystemSync() {
-        guard isAvailable else { return }
-        let count = max(1, min(fanCount, 4))
-        for i in 0..<count {
-            _ = shell("sudo -n \(FanManager.helperPath) fan-auto \(i) 2>/dev/null")
-        }
-        mode = .system
-        targetRPM = 0
-    }
-
-    // MARK: - Internals
-
-    private func restoreAllFansAutoAsync() {
-        let count = max(1, min(fanCount, 4))
-        let cmds = (0..<count).map { "sudo -n \(FanManager.helperPath) fan-auto \($0)" }.joined(separator: " && ")
-        DispatchQueue.global(qos: .userInitiated).async {
-            _ = shell(cmds + " 2>&1")
-        }
-    }
-
-    private func apply(rpm: Double, as newMode: Mode) {
-        guard isAvailable else { return }
-        guard !safetyTripped else {
-            errorMessage = tr("Máy đang quá nóng, quạt do hệ thống điều khiển.",
-                              "Mac is too hot; fan stays under system control.")
-            return
-        }
-        guard isHelperReady else {
-            errorMessage = tr("Cần cài helper (hỏi mật khẩu quản trị một lần).",
-                              "Helper install needed (one admin password prompt).")
-            mode = .system
-            return
-        }
-        pendingApply?.cancel()
-        mode = newMode
-        targetRPM = rpm
-        errorMessage = nil
-        isBusy = true
-
-        // Tính tỷ lệ phần trăm tốc độ và áp dụng đồng bộ cho TOÀN BỘ quạt (F0, F1... trên Pro/Max/Ultra)
-        let ratio = maxRPM > 0 ? min(max(rpm / maxRPM, 0), 1) : 0.5
-        let count = max(1, min(fanCount, 4))
-        var subCommands: [String] = []
-        let primaryValue = Int(min(max(rpm.rounded(), minRPM), maxRPM))
-
-        for i in 0..<count {
-            let range = i < fanRanges.count ? fanRanges[i] : (min: minRPM, max: maxRPM)
-            let fanRpm = Int(min(max((range.max * ratio).rounded(), range.min), range.max))
-            subCommands.append("sudo -n \(FanManager.helperPath) fan-set \(i) \(fanRpm)")
-        }
-        let fullCmd = subCommands.joined(separator: " && ") + " 2>&1"
-
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let (out, code) = shell(fullCmd)
-            let ok = code == 0 && out.contains("FAN_SET_OK")
-            if !ok { appLog("⚠️ Fan helper apply: code=\(code) \(out)") }
+    private func refreshHardware(restore: Bool) {
+        let captured = token, core = self.core
+        queue.async { [weak self] in
+            let list = core.hardware.channels()
+            let version = list.isEmpty ? 0 : core.hardware.helperVersion()
+            let confirmed = restore && !list.isEmpty ? core.restore(fans: list.map(\.id)) : nil
             DispatchQueue.main.async {
-                guard let self = self else { return }
-                self.isBusy = false
-                if !ok {
-                    self.mode = .system
-                    self.targetRPM = 0
-                    self.errorMessage = tr("Không đặt được tốc độ quạt trên máy này.",
-                                           "Could not set fan speed on this Mac.")
-                    return
-                }
-                // Ghi SMC có độ trễ: đọc lại sau ~1.5s rồi kiểm chứng.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-                    self?.verifyTarget(expected: Double(primaryValue))
-                }
+                guard let self, core.isCurrent(captured) else { return }
+                self.publish(list)
+                self.isHelperReady = version >= PrivilegedHelper.requiredFanVersion
+                if let confirmed { self.finishRestore(confirmed) }
+                self.syncPolling()
             }
         }
     }
-
-    private func verifyTarget(expected: Double) {
-        guard mode != .system else { return }
-        var tg = smcReader.readFloat(key: "F0Tg")
-        if tg <= 0, let smc = smcPath {
-            let (out, _) = shell("'\(smc)' -k F0Tg -r 2>/dev/null")
-            tg = FanManager.parseFloat(out)
-        }
-        if abs(tg - expected) > 5 {
-            self.mode = .system
-            self.targetRPM = 0
-            self.errorMessage = tr("macOS không giữ tốc độ quạt (đã trả về Tự động).",
-                                   "macOS did not keep the fan speed (returned to Auto).")
-            restoreAllFansAutoAsync()
-        }
+    private func publish(_ list: [FanChannel]) {
+        if list.isEmpty && fanCount > 0 { isRPMAvailable = false; return }
+        channels = list
+        fanCount = list.count
+        minRPM = list.first?.minimum.isFinite == true ? list[0].minimum : 0
+        maxRPM = list.first?.maximum.isFinite == true ? list[0].maximum : 0
+        let values = list.compactMap(\.actual)
+        isRPMAvailable = !list.isEmpty && values.count == list.count
+        if isRPMAvailable { currentRPM = values.reduce(0, +) / Double(values.count) }
     }
-
-    public func checkHelper() {
-        let path = FanManager.helperPath
-        let reqVer = FanManager.requiredHelperVersion
-        DispatchQueue.global(qos: .utility).async {
-            let (out, code) = shell("sudo -n \(path) version 2>/dev/null")
-            var ver = 0
-            if code == 0, let r = out.range(of: "HELPER_VERSION:") {
-                ver = Int(out[r.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines).prefix(while: { $0.isNumber })) ?? 0
-            }
-            DispatchQueue.main.async {
-                self.isHelperReady = ver >= reqVer
-            }
-        }
-    }
-
-    private func refreshStatic() {
-        // 1. Đọc trực tiếp từ IOKit AppleSMC (0ms, không tạo tiến trình)
-        var count = smcReader.readFanCount()
-        if count == 0, let smc = smcPath {
-            let (n, _) = shell("'\(smc)' -k FNum -r 2>/dev/null")
-            count = Int(FanManager.parseFloat(n))
-        }
-        fanCount = count
-        guard fanCount > 0 else { return }
-
-        var ranges: [(min: Double, max: Double)] = []
-        for i in 0..<min(fanCount, 4) {
-            var mn = smcReader.readFloat(key: "F\(i)Mn")
-            var mx = smcReader.readFloat(key: "F\(i)Mx")
-            if mx <= 0, let smc = smcPath {
-                mn = FanManager.parseFloat(shell("'\(smc)' -k F\(i)Mn -r 2>/dev/null").0)
-                mx = FanManager.parseFloat(shell("'\(smc)' -k F\(i)Mx -r 2>/dev/null").0)
-            }
-            if mx > 0 {
-                ranges.append((min: mn, max: mx))
-            }
-        }
-        fanRanges = ranges
-        if let first = ranges.first {
-            minRPM = first.min
-            maxRPM = first.max
-        }
-    }
-
-    private func refreshRPM() {
-        guard fanCount > 0 else { return }
-        // Đọc trực tiếp tất cả quạt (F0Ac, F1Ac...) qua IOKit AppleSMC — lấy trung bình RPM thực tế
-        var total: Double = 0
-        var validCount = 0
-        for i in 0..<min(fanCount, 4) {
-            let rpm = smcReader.readFloat(key: "F\(i)Ac")
-            if rpm >= 0 {
-                total += rpm
-                validCount += 1
-            }
-        }
-        if validCount > 0 {
-            let avg = total / Double(validCount)
-            if abs(avg - self.currentRPM) >= 5.0 || self.currentRPM == 0 {
-                self.currentRPM = avg
-            }
-        } else if let smc = smcPath {
-            DispatchQueue.global(qos: .utility).async {
-                let rpm = FanManager.parseFloat(shell("'\(smc)' -k F0Ac -r 2>/dev/null").0)
-                DispatchQueue.main.async {
-                    if abs(rpm - self.currentRPM) >= 5.0 || self.currentRPM == 0 {
-                        self.currentRPM = rpm
-                    }
-                }
-            }
-        }
-    }
-
     public func setPopoverVisible(_ visible: Bool) {
         isPopoverVisible = visible
-        if visible && fanCount > 0 {
-            tick()
+        if visible {
+            if fanCount == 0 { refreshHardware(restore: true) }
+            else { poll() }
         }
-        startPolling()
+        syncPolling()
     }
-
-    private func startPolling() {
-        ThermalManager.shared.setFanThermalMonitorNeeded(needsSafetyMonitoring)
-        guard fanCount > 0 else {
-            pollTimer?.invalidate()
-            pollTimer = nil
-            return
-        }
-        let shouldRun = isPopoverVisible || mode != .system || safetyTripped
-        guard shouldRun else {
-            pollTimer?.invalidate()
-            pollTimer = nil
-            return
-        }
+    private func syncPolling() {
+        let needed = !shuttingDown && !isSleeping && fanCount > 0 && (isPopoverVisible || isBusy || needsSafetyMonitoring)
+        guard needed else { pollTimer?.invalidate(); pollTimer = nil; return }
         guard pollTimer == nil else { return }
-        let t = Timer(timeInterval: 2.5, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.tick() }
+        let timer = Timer(timeInterval: 2.5, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.poll() }
         }
-        t.tolerance = 0.5
-        RunLoop.main.add(t, forMode: .common)
-        pollTimer = t
+        timer.tolerance = 0.5
+        RunLoop.main.add(timer, forMode: .common)
+        pollTimer = timer
     }
-
-    private func tick() {
-        refreshRPM()
-        enforceSafety()
-        ThermalManager.shared.setFanThermalMonitorNeeded(needsSafetyMonitoring)
-    }
-
-    /// Ngưỡng an toàn: CPU/GPU >= 90°C thì ép về System, mở lại khi < 80°C.
-    private func enforceSafety() {
-        let t = ThermalManager.shared
-        let hottest = max(t.cpuPeakTemp, t.gpuAvgTemp, t.hotspotTemp)
-        if !safetyTripped, hottest >= FanManager.safetyTempOn {
-            safetyTripped = true
-            if mode != .system {
-                selectSystem()
-                errorMessage = tr("Quá nóng (≥90°C): đã trả quạt về hệ thống.",
-                                  "Too hot (≥90°C): fan returned to system control.")
+    func poll() {
+        guard !pollInFlight, !isBusy, !isSleeping, !shuttingDown, fanCount > 0 else { return }
+        pollInFlight = true
+        let captured = token, core = self.core
+        let needsSafety = needsSafetyMonitoring
+        queue.async { [weak self] in
+            let list = core.hardware.channels()
+            let sample = needsSafety ? core.hardware.temperature() : nil
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.pollInFlight = false
+                guard core.isCurrent(captured) else { return }
+                self.publish(list)
+                if needsSafety {
+                    let fresh = sample?.isFresh(at: ProcessInfo.processInfo.systemUptime) == true
+                    let peak = sample?.peak ?? 125
+                    let validTelemetry = !list.isEmpty && list.allSatisfy { $0.hasValidRange && $0.actual != nil && $0.manual != nil }
+                    if !fresh || peak >= 90 || !validTelemetry {
+                        self.safetyTripped = true
+                        if self.mode != .system {
+                            self.selectSystem()
+                            self.errorMessage = tr("Nhiệt độ cao hoặc mất dữ liệu cảm biến: đang trả quạt về Hệ thống.",
+                                                   "High temperature or missing sensors: restoring automatic control.")
+                        }
+                    } else {
+                        if peak < 80, self.safetyTripped {
+                            self.safetyTripped = false
+                            if self.mode == .system { self.errorMessage = nil }
+                        }
+                        if self.mode == .curve, let sample,
+                           let srcTemp = sample.temperature(for: self.curveProfile.source) {
+                            self.lastCurveTempC = srcTemp
+                            let desiredPct = self.curveProfile.targetPercent(forTempC: srcTemp)
+                            if FanCurveProfile.shouldApplyNewTarget(currentPercent: self.lastAppliedCurvePercent, desiredPercent: desiredPct) {
+                                self.lastAppliedCurvePercent = desiredPct
+                                self.request(rpm: self.rpm(forPercent: desiredPct), mode: .curve)
+                            }
+                        }
+                    }
+                }
+                self.syncPolling()
             }
-        } else if safetyTripped, hottest < FanManager.safetyTempOff {
-            safetyTripped = false
-            errorMessage = nil
         }
     }
 
-    @objc private func willSleep() { if mode != .system { selectSystem() } }
-    @objc private func didWake() { checkHelper(); refreshRPM() }
-
-    // MARK: - Helpers
-
-    private static func locateSMC() -> String? {
-        let candidates = [
-            Bundle.main.path(forResource: "smc", ofType: nil),
-            PrivilegedHelper.smcPath
-        ].compactMap { $0 }
-        return candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
+    /// Drain older writes on the SAME queue before the final auto command. No callback waits on main.
+    public func restoreSystemSync() {
+        shuttingDown = true
+        stopAndRestoreSync()
     }
+    private func stopAndRestoreSync() {
+        cancelPending()
+        manualRequested = false
+        pollTimer?.invalidate(); pollTimer = nil
+        let core = self.core
+        let knownIDs = channels.map(\.id)
+        let confirmed = queue.sync {
+            let ids = Array(Set(knownIDs + core.hardware.channels().map(\.id))).sorted()
+            return core.restore(fans: ids)
+        }
+        isBusy = false; targetRPM = 0; mode = confirmed ? .system : .unknown
+        if !confirmed { errorMessage = unconfirmedMessage; appLog("⚠️ FanControl: chưa xác nhận trả quạt về tự động.") }
+    }
+    @objc private func willSleep() { isSleeping = true; stopAndRestoreSync() }
+    @objc private func didWake() { isSleeping = false; refreshHardware(restore: true) }
 
-    /// Phân tích dòng `  F0Ac  [flt ]  2985 (bytes ...)` hoặc `[ui8 ]  1 (...)` → số.
-    nonisolated static func parseFloat(_ s: String) -> Double {
-        guard let close = s.range(of: "]") else { return 0 }
-        let rest = s[close.upperBound...].trimmingCharacters(in: .whitespaces)
-        let token = rest.split(separator: " ").first.map(String.init) ?? ""
-        return Double(token) ?? 0
+    nonisolated static func parseFloat(_ text: String) -> Double {
+        guard let end = text.range(of: "]") else { return 0 }
+        return Double(text[end.upperBound...].trimmingCharacters(in: .whitespaces).split(separator: " ").first ?? "") ?? 0
     }
 }

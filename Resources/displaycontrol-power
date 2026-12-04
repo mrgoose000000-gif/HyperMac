@@ -183,76 +183,160 @@ case "$1" in
     fan-info)
         ID="${2:-0}"
         case "$ID" in [0-3]) ;; *) echo "ERROR: invalid fan id"; exit 2 ;; esac
-        echo "ACTUAL:" $("$SMC" -k "F${ID}Ac" -r 2>/dev/null || true)
-        echo "MIN:" $("$SMC" -k "F${ID}Mn" -r 2>/dev/null || true)
-        echo "MAX:" $("$SMC" -k "F${ID}Mx" -r 2>/dev/null || true)
-        echo "TARGET:" $("$SMC" -k "F${ID}Tg" -r 2>/dev/null || true)
-        echo "MODE:" $("$SMC" -k "F${ID}Md" -r 2>/dev/null || true)
+        for SUFFIX in Ac Mn Mx Tg Md; do "$SMC" -k "F${ID}${SUFFIX}" -r || exit 3; done
         ;;
     version)
-        echo "HELPER_VERSION:3"
+        echo "HELPER_VERSION:5"
         ;;
-    fan-set)
-        ID="${2:-0}"
-        RPM="$3"
-        # Chỉ nhận số nguyên hợp lệ; chặn mọi đối số lạ (helper chạy bằng root).
-        case "$ID" in [0-3]|all) ;; *) echo "ERROR: invalid fan id"; exit 2 ;; esac
-        case "$RPM" in ''|*[!0-9]*) echo "ERROR: invalid rpm"; exit 2 ;; esac
-        if check_key_exists "Ftst"; then
-            "$SMC" -k Ftst -w 01 >/dev/null 2>&1 || true
-        fi
-        if [ "$ID" = "all" ]; then
-            FNUM=$("$SMC" -k FNum -r 2>/dev/null | awk '{print int($4)}')
-            FNUM="${FNUM:-1}"
-            I=0
-            while [ "$I" -lt "$FNUM" ] && [ "$I" -lt 4 ]; do
-                FMIN=$("$SMC" -k "F${I}Mn" -r 2>/dev/null | awk '{print int($4)}')
-                FMAX=$("$SMC" -k "F${I}Mx" -r 2>/dev/null | awk '{print int($4)}')
-                if [ -n "$FMIN" ] && [ -n "$FMAX" ] && [ "$FMAX" -gt 0 ]; then
-                    CLAMPED="$RPM"
-                    if [ "$CLAMPED" -lt "$FMIN" ]; then CLAMPED="$FMIN"; fi
-                    if [ "$CLAMPED" -gt "$FMAX" ]; then CLAMPED="$FMAX"; fi
-                    HEX=$(/usr/bin/perl -e 'print unpack("H*", pack("f<", $ARGV[0]))' "$CLAMPED")
-                    "$SMC" -k "F${I}Md" -w 01 >/dev/null 2>&1 || true
-                    "$SMC" -k "F${I}Tg" -w "$HEX" >/dev/null 2>&1 || true
-                fi
-                I=$((I + 1))
-            done
-            echo "FAN_SET_OK"
-        else
-            FMIN=$("$SMC" -k "F${ID}Mn" -r 2>/dev/null | awk '{print int($4)}')
-            FMAX=$("$SMC" -k "F${ID}Mx" -r 2>/dev/null | awk '{print int($4)}')
-            if [ -z "$FMIN" ] || [ -z "$FMAX" ] || [ "$FMAX" -le 0 ]; then
-                echo "ERROR: fan range unavailable"; exit 3
-            fi
-            CLAMPED="$RPM"
-            if [ "$CLAMPED" -lt "$FMIN" ]; then CLAMPED="$FMIN"; fi
-            if [ "$CLAMPED" -gt "$FMAX" ]; then CLAMPED="$FMAX"; fi
-            # float32 little-endian hex (vd 3000 -> 00803b45)
-            HEX=$(/usr/bin/perl -e 'print unpack("H*", pack("f<", $ARGV[0]))' "$CLAMPED")
-            "$SMC" -k "F${ID}Md" -w 01 >/dev/null 2>&1 || { echo "ERROR: mode write failed"; exit 4; }
-            "$SMC" -k "F${ID}Tg" -w "$HEX" >/dev/null 2>&1 || { echo "ERROR: target write failed"; exit 4; }
-            echo "FAN_SET_OK"
-        fi
-        ;;
-    fan-auto)
+    fan-set|fan-auto)
+        ACTION="$1"
         ID="${2:-all}"
         case "$ID" in [0-3]|all) ;; *) echo "ERROR: invalid fan id"; exit 2 ;; esac
-        if [ "$ID" = "all" ]; then
-            for I in 0 1 2 3; do
-                if check_key_exists "F${I}Md"; then
-                    "$SMC" -k "F${I}Md" -w 00 >/dev/null 2>&1 || true
-                    "$SMC" -k "F${I}Tg" -w 00000000 >/dev/null 2>&1 || true
+        # Validate before touching SMC, including the optional global test-mode key.
+        if [ "$ACTION" = "fan-set" ]; then
+            RPM="${3:-}"
+            case "$RPM" in ''|*[!0-9]*) echo "ERROR: invalid rpm"; exit 2 ;; esac
+            [ "${#RPM}" -le 6 ] && [ "$RPM" -le 100000 ] || { echo "ERROR: invalid rpm"; exit 2; }
+        fi
+        fan_number() {
+            local result
+            result=$("$SMC" -k "$1" -r 2>/dev/null) || return 1
+            echo "$result" | awk -F']' 'NF >= 2 { sub(/^[[:space:]]+/, "", $2); split($2,a,/ +/); if (a[1] ~ /^[0-9]+([.][0-9]+)?$/) { print int(a[1]); ok=1; exit } } END { if (!ok) exit 1 }'
+        }
+        FNUM=$(fan_number FNum) || { echo "ERROR: fan count unavailable"; exit 3; }
+        [ "$FNUM" -ge 1 ] && [ "$FNUM" -le 4 ] || { echo "ERROR: unsupported fan count"; exit 3; }
+        if [ "$ID" != "all" ] && [ "$ID" -ge "$FNUM" ]; then echo "ERROR: fan id not present"; exit 2; fi
+
+        fpe2_hex() {
+            local v="$1"
+            case "$v" in ''|*[!0-9]*) return 1 ;; esac
+            [ "$v" -le 16383 ] || return 1
+            printf '%04x' "$((10#$v * 4))"
+        }
+
+        BASE_DIR="/var/db/hypermac-fan-baselines"
+        natural_baseline() {
+            local fan="$1" live fmax saved file tmp
+            live=$(fan_number "F${fan}Mn") || return 1
+            fmax=$(fan_number "F${fan}Mx") || return 1
+            [ "$fmax" -gt 0 ] && [ "$live" -le "$fmax" ] && [ "$fmax" -le 16383 ] || return 1
+            [ ! -L "$BASE_DIR" ] || return 1
+            if [ ! -d "$BASE_DIR" ]; then /bin/mkdir -m 700 "$BASE_DIR" 2>/dev/null || return 1; fi
+            [ "$(stat -f %u "$BASE_DIR")" = 0 ] || return 1
+            file="$BASE_DIR/F${fan}Mn"
+            [ ! -L "$file" ] || return 1
+            if [ -f "$file" ]; then
+                saved=$(/bin/cat "$file" 2>/dev/null || true)
+                case "$saved" in ''|*[!0-9]*) saved="" ;; esac
+                if [ -n "$saved" ] && [ "$saved" -le "$fmax" ] && [ "$saved" -lt "$live" ]; then
+                    live="$saved"
                 fi
+            fi
+            tmp=$(/usr/bin/mktemp "$BASE_DIR/.F${fan}Mn.XXXXXX") || return 1
+            if ! printf '%s\n' "$live" > "$tmp" || ! /bin/chmod 600 "$tmp" || ! /bin/mv -f "$tmp" "$file"; then
+                /bin/rm -f "$tmp"; return 1
+            fi
+            printf '%s\n' "$live"
+        }
+
+        auto_one() {
+            local fan="$1" mode base hex live
+            if check_key_exists "F${fan}Md"; then
+                "$SMC" -k "F${fan}Md" -w 00 >/dev/null 2>&1 || return 1
+                mode=$(fan_number "F${fan}Md") || return 1
+                [ "$mode" -eq 0 ]
+            else
+                # Intel Macs without F*Md (e.g. Intel MacBook Air): restore F*Mn baseline.
+                base=$(natural_baseline "$fan") || return 1
+                hex=$(fpe2_hex "$base") || return 1
+                "$SMC" -k "F${fan}Mn" -w "$hex" >/dev/null 2>&1 || return 1
+                live=$(fan_number "F${fan}Mn") || return 1
+                [ "$live" -eq "$base" ]
+            fi
+        }
+        auto_all() {
+            local fan=0 failed=0 testMode
+            while [ "$fan" -lt "$FNUM" ]; do
+                auto_one "$fan" || failed=1
+                fan=$((fan + 1))
             done
+            if check_key_exists Ftst; then
+                "$SMC" -k Ftst -w 00 >/dev/null 2>&1 || failed=1
+                testMode=$(fan_number Ftst) || failed=1
+                [ "${testMode:-1}" -eq 0 ] || failed=1
+            fi
+            [ "$failed" -eq 0 ]
+        }
+        set_one() {
+            local fan="$1" fmin fmax clamped hex mode info
+            fmax=$(fan_number "F${fan}Mx") || return 1
+            if check_key_exists "F${fan}Md"; then
+                fmin=$(fan_number "F${fan}Mn") || return 1
+            else
+                fmin=$(natural_baseline "$fan") || return 1
+            fi
+            [ "$fmax" -gt 0 ] && [ "$fmin" -le "$fmax" ] && [ "$fmax" -le 100000 ] || return 1
+            clamped="$RPM"
+            [ "$clamped" -ge "$fmin" ] || clamped="$fmin"
+            [ "$clamped" -le "$fmax" ] || clamped="$fmax"
+
+            if check_key_exists "F${fan}Md"; then
+                info=$("$SMC" -k "F${fan}Tg" -r 2>/dev/null) || return 1
+                case "$info" in
+                    *'[flt '*)
+                        hex=$(/usr/bin/perl -e 'print unpack("H*", pack("f<", $ARGV[0]))' "$clamped") || return 1
+                        ;;
+                    *'[fpe2]'*)
+                        hex=$(fpe2_hex "$clamped") || return 1
+                        ;;
+                    *) return 1 ;;
+                esac
+                "$SMC" -k "F${fan}Md" -w 01 >/dev/null 2>&1 || return 1
+                mode=$(fan_number "F${fan}Md") || return 1
+                [ "$mode" -eq 1 ] || return 1
+                "$SMC" -k "F${fan}Tg" -w "$hex" >/dev/null 2>&1
+            else
+                info=$("$SMC" -k "F${fan}Mn" -r 2>/dev/null) || return 1
+                case "$info" in *'[fpe2]'*) ;; *) return 1 ;; esac
+                hex=$(fpe2_hex "$clamped") || return 1
+                "$SMC" -k "F${fan}Mn" -w "$hex" >/dev/null 2>&1
+            fi
+        }
+        if [ "$ACTION" = "fan-auto" ]; then
+            if [ "$ID" = "all" ]; then
+                auto_all || { echo "ERROR: automatic control not confirmed"; exit 4; }
+            else
+                FAILED=0
+                auto_one "$ID" || FAILED=1
+                if check_key_exists Ftst; then
+                    "$SMC" -k Ftst -w 00 >/dev/null 2>&1 || FAILED=1
+                    TEST_MODE=$(fan_number Ftst) || FAILED=1
+                    [ "${TEST_MODE:-1}" -eq 0 ] || FAILED=1
+                fi
+                [ "$FAILED" -eq 0 ] || { echo "ERROR: automatic control not confirmed"; exit 4; }
+            fi
+            echo "FAN_AUTO_OK"
         else
-            "$SMC" -k "F${ID}Md" -w 00 >/dev/null 2>&1 || true
-            "$SMC" -k "F${ID}Tg" -w 00000000 >/dev/null 2>&1 || true
+            FAILED=0
+            if check_key_exists Ftst; then "$SMC" -k Ftst -w 01 >/dev/null 2>&1 || FAILED=1; fi
+            if [ "$FAILED" -eq 0 ]; then
+                if [ "$ID" = "all" ]; then
+                    I=0
+                    while [ "$I" -lt "$FNUM" ]; do
+                        set_one "$I" || { FAILED=1; break; }
+                        I=$((I + 1))
+                    done
+                else
+                    set_one "$ID" || FAILED=1
+                fi
+            fi
+            if [ "$FAILED" -ne 0 ]; then
+                if auto_all; then echo "ERROR: fan set failed; automatic control restored";
+                else echo "ERROR: fan set failed; automatic control NOT confirmed"; fi
+                exit 4
+            fi
+            echo "FAN_SET_OK"
         fi
-        if check_key_exists "Ftst"; then
-            "$SMC" -k Ftst -w 00 >/dev/null 2>&1 || true
-        fi
-        echo "FAN_AUTO_OK"
         ;;
     *)
         echo "Usage: $0 {status|charge-off [limit]|charge-on|version|fan-count|fan-info|fan-set <id> <rpm>|fan-auto <id>}"

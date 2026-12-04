@@ -20,7 +20,7 @@ private typealias FnCopyProperty = @convention(c) (CFTypeRef, CFString) -> Unman
 private typealias FnCopyEvent = @convention(c) (CFTypeRef, Int64, Int32, Int64) -> Unmanaged<CFTypeRef>?
 private typealias FnGetFloat = @convention(c) (CFTypeRef, UInt32) -> Double
 
-private class AppleSiliconHIDReader {
+fileprivate class AppleSiliconHIDReader {
     private var client: CFTypeRef?
     private var cachedServices: [(service: CFTypeRef, name: String)] = []
     private var lastDiscoveryTime: TimeInterval = 0
@@ -151,6 +151,7 @@ private struct SMCSensorKey {
     let name: String
     let label: String
     let group: Group
+    let dataType: UInt32
 }
 
 /// Đọc nhiệt độ nhân CPU/GPU thật từ AppleSMC (kiểu `flt `) — cùng nguồn với Macs Fan Control / Stats.
@@ -163,8 +164,15 @@ private final class SMCTempReader {
     private var conn: io_connect_t = 0
     private var keys: [SMCSensorKey]?   // nil = chưa dò
     private var lastGood: [UInt32: Double] = [:]
+    fileprivate var freshFanSafetyPeak: Double?
+    fileprivate var freshFanCPUAvg: Double?
+    fileprivate var freshFanCPUPeak: Double?
+    fileprivate var freshFanHotspot: Double?
+    fileprivate var hasFanCPUSensors = false
 
-    init() {
+    init() { openIfNeeded() }
+    private func openIfNeeded() {
+        guard conn == 0 else { return }
         let svc = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSMC"))
         guard svc != 0 else { return }
         if IOServiceOpen(svc, mach_task_self_, 0, &conn) != KERN_SUCCESS { conn = 0 }
@@ -181,6 +189,7 @@ private final class SMCTempReader {
 
     /// cmd: 5 = đọc giá trị, 8 = lấy khóa theo chỉ số, 9 = lấy thông tin khóa.
     private func call(cmd: UInt8, key: UInt32 = 0, index: UInt32 = 0, size: UInt32 = 0) -> [UInt8]? {
+        openIfNeeded()
         guard conn != 0 else { return nil }
         var inp = [UInt8](repeating: 0, count: 80)
         withUnsafeBytes(of: key) { inp.replaceSubrange(0..<4, with: $0) }
@@ -190,7 +199,12 @@ private final class SMCTempReader {
         var out = [UInt8](repeating: 0, count: 80)
         var outSize = 80
         let kr = IOConnectCallStructMethod(conn, 2, inp, 80, &out, &outSize)
-        return kr == KERN_SUCCESS && out[40] == 0 ? out : nil
+        if kr != KERN_SUCCESS {
+            IOServiceClose(conn); conn = 0
+            keys = nil
+            return nil
+        }
+        return out[40] == 0 ? out : nil
     }
 
     /// Đời chip Apple Silicon từ `machdep.cpu.brand_string` ("Apple M2", "Apple M3 Max"...). 0 = không rõ.
@@ -240,12 +254,52 @@ private final class SMCTempReader {
     }
 
     private func discover() -> [SMCSensorKey] {
-        let flt = Self.fourCC("flt ")
+        let fltType = Self.fourCC("flt ")
+        let sp78Type = Self.fourCC("sp78")
+
         func probe(_ name: String, _ label: String, _ group: SMCSensorKey.Group) -> SMCSensorKey? {
             let code = Self.fourCC(name)
-            guard let info = call(cmd: 9, key: code),
-                  Self.u32(info, 28) == 4, Self.u32(info, 32) == flt else { return nil }
-            return SMCSensorKey(code: code, name: name, label: label, group: group)
+            guard let info = call(cmd: 9, key: code) else { return nil }
+            let sz = Self.u32(info, 28)
+            let dtype = Self.u32(info, 32)
+            let valid = (sz == 4 && dtype == fltType) || (sz == 2 && dtype == sp78Type)
+            guard valid else { return nil }
+            return SMCSensorKey(code: code, name: name, label: label, group: group, dataType: dtype)
+        }
+
+        // Mac Intel: cảm biến nhiệt SMC định dạng sp78 (8.8 signed fixed-point 2 byte)
+        if PlatformArch.isIntel {
+            var found: [SMCSensorKey] = []
+            let intelCoreKeys = ["TC0C", "TC1C", "TC2C", "TC3C", "TC4C", "TC5C", "TC6C", "TC7C", "TC8C", "TC9C"]
+            for (idx, key) in intelCoreKeys.enumerated() {
+                if let k = probe(key, "CPU Core \(idx + 1)", .cpu) { found.append(k) }
+            }
+            if let k = probe("TC0P", "CPU Package", .cpu) { found.append(k) }
+            if let k = probe("TC0E", "CPU Die", .cpu) ?? probe("TC0D", "CPU Diode", .cpu) { found.append(k) }
+            var gpuIdx = 0
+            for key in ["TG0P", "Tg0P", "TG0D", "TG1D"] {
+                if let k = probe(key, "GPU \(gpuIdx + 1)", .gpu) {
+                    found.append(k)
+                    gpuIdx += 1
+                }
+            }
+            if let k = probe("TB0T", "Battery", .battery) ?? probe("TB0C", "Battery", .battery) {
+                found.append(k)
+            }
+            // Intel Macs expose NVMe/SSD thermistors under TH0a/TH0b/TH0A/TH0B/TH0P (TH0x is Apple Silicon)
+            for ssdKey in ["TH0a", "TH0b", "TH0A", "TH0B", "TH0P", "TH0x"] {
+                if let k = probe(ssdKey, "SSD", .nand) {
+                    found.append(k)
+                    break
+                }
+            }
+            for boardKey in ["Th0P", "Tm0P", "Tp0P", "TA0P"] {
+                if let k = probe(boardKey, "Logic Board", .hotspot) {
+                    found.append(k)
+                    break
+                }
+            }
+            return found
         }
 
         let cat = Self.catalog(for: Self.chipGeneration())
@@ -264,17 +318,53 @@ private final class SMCTempReader {
         return found
     }
 
-    /// Đọc nhiệt độ CPU, GPU và cảm biến phụ trợ từ SMC (hỗ trợ M1–M5 Air/Pro/Max/Ultra).
+    /// Đọc nhiệt độ CPU, GPU và cảm biến phụ trợ từ SMC (hỗ trợ cả Apple Silicon M1–M5 và Mac Intel).
     func read() -> (cpu: [SensorReading], gpu: [SensorReading], battery: Double, nand: Double, hotspot: Double) {
         if keys == nil { keys = discover() }
         var cpu: [SensorReading] = [], gpu: [SensorReading] = []
         var bat: Double = 0, nand: Double = 0, hot: Double = 0
+        freshFanSafetyPeak = nil
+        freshFanCPUAvg = nil
+        freshFanCPUPeak = nil
+        freshFanHotspot = nil
+        hasFanCPUSensors = (keys ?? []).contains { $0.group == .cpu }
+        var freshCritical: [Double] = []
+        var freshCPUSamples: [Double] = []
+        var freshHotSamples: [Double] = []
+        var hasCPU = false
+        var missingCritical = false
+        let sp78Type = Self.fourCC("sp78")
 
         for k in keys ?? [] {
             var sample: Double?
-            if let v = call(cmd: 5, key: k.code, size: 4) {
-                let raw = Double(Float(bitPattern: Self.u32(v, 48)))
+            let isSP78 = (k.dataType == sp78Type)
+            let byteCount: UInt32 = isSP78 ? 2 : 4
+            if let v = call(cmd: 5, key: k.code, size: byteCount) {
+                let raw: Double
+                if isSP78 {
+                    raw = Double(Int8(bitPattern: v[48])) + Double(v[49]) / 256.0
+                } else {
+                    raw = Double(Float(bitPattern: Self.u32(v, 48)))
+                }
                 if raw >= 10.0 && raw < 120.0 { sample = raw }
+            }
+            switch k.group {
+            case .cpu, .gpu:
+                if let sample {
+                    freshCritical.append(sample)
+                    if k.group == .cpu {
+                        hasCPU = true
+                        freshCPUSamples.append(sample)
+                    } else {
+                        freshHotSamples.append(sample)
+                    }
+                } else { missingCritical = true }
+            case .hotspot:
+                if let sample {
+                    freshCritical.append(sample)
+                    freshHotSamples.append(sample)
+                }
+            default: break
             }
             // Cảm biến M2 thỉnh thoảng trả 0 / giá trị rác → giữ giá trị hợp lệ gần nhất (giống Stats).
             if let sample { lastGood[k.code] = sample }
@@ -293,7 +383,45 @@ private final class SMCTempReader {
                 hot = max(hot, t)
             }
         }
+        if hasCPU && !missingCritical {
+            freshFanSafetyPeak = freshCritical.max()
+            if !freshCPUSamples.isEmpty {
+                freshFanCPUAvg = freshCPUSamples.reduce(0, +) / Double(freshCPUSamples.count)
+                freshFanCPUPeak = freshCPUSamples.max()
+            }
+            freshFanHotspot = (freshHotSamples + freshCPUSamples).max()
+        }
         return (cpu, gpu, bat, nand, hot)
+    }
+}
+
+/// Dedicated to the serial fan queue; never uses smoothed UI values or cached lastGood samples.
+final class FanSafetyTemperatureReader {
+    private let smc = SMCTempReader()
+    private let hid = AppleSiliconHIDReader()
+    func sample() -> FanThermalSample? {
+        _ = smc.read()
+        if smc.hasFanCPUSensors {
+            guard let peak = smc.freshFanSafetyPeak else { return nil }
+            return FanThermalSample(
+                peak: peak,
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                cpuAverage: smc.freshFanCPUAvg,
+                cpuPeak: smc.freshFanCPUPeak,
+                hotspot: smc.freshFanHotspot
+            )
+        }
+        let (cpu, peak, gpu, _, _, hot, sensors) = hid.readTemperatures()
+        guard cpu > 0, peak > 0 else { return nil }
+        let sensorPeak = sensors.filter { $0.category == "CPU" || $0.category == "GPU" }.map(\.temp).max() ?? 0
+        let overall = max(peak, gpu, hot, sensorPeak)
+        return FanThermalSample(
+            peak: overall,
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            cpuAverage: cpu,
+            cpuPeak: peak,
+            hotspot: max(hot, gpu, peak)
+        )
     }
 }
 
@@ -581,11 +709,13 @@ public class ThermalManager: ObservableObject {
     }
 
     /// Chuỗi nhiệt độ hiển thị trên Menu Bar (`nil` nếu tắt hoặc chưa có số liệu).
+    /// Dùng Figure Space (\u{2007}) để giữ bề rộng chữ số cố định, tránh xê dịch Menu Bar.
     public var menuBarDisplayText: String? {
         guard showMenuBarMetrics else { return nil }
         let temp = Int(displayTemp.rounded())
         guard temp > 0 else { return nil }
-        return "\(temp)°C"
+        let formatted = temp < 10 ? "\u{2007}\(temp)" : "\(temp)"
+        return "\(formatted)°C"
     }
 
     public func updateMenuBarDisplay() {

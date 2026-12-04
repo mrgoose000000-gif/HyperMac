@@ -107,6 +107,12 @@ public class CaffeinateManager: ObservableObject {
         self.remainingFormatted = ""
     }
 
+    public func setLicenseLocked(_ locked: Bool) {
+        if locked && isActive {
+            disable()
+        }
+    }
+
     public func setDuration(_ duration: CaffeinateDuration) {
         self.selectedDuration = duration
         if isActive {

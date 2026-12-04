@@ -437,6 +437,14 @@ private func eventTapCallback(
                 return nil
             }
 
+            // ⌘O (keycode 31) -> Extract text via Vision OCR and copy to Clipboard
+            if hasCmd && !hasCtrl && !hasAlt && !hasShift && keycode == 31 {
+                DispatchQueue.main.async {
+                    ScreenshotManager.shared.extractTextWithOCR()
+                }
+                return nil
+            }
+
             // ⌘Z (keycode 6) -> Undo last stroke
             if hasCmd && !hasCtrl && !hasAlt && !hasShift && keycode == 6 {
                 DispatchQueue.main.async {
@@ -608,7 +616,7 @@ func configuredShortcutMatch(_ key: UInt16, flags: CGEventFlags) -> ShortcutMatc
     guard let match = gShortcutConfiguration.match(key, flags: flags) else { return nil }
     let enabled: Bool
     switch match.action {
-    case .screenshot: enabled = gIsScreenshotEnabled
+    case .screenshot, .screenshotOCR: enabled = gIsScreenshotEnabled
     case .clipboard: enabled = gIsClipboardEnabled
     case .switchWindows: enabled = gIsAltTabEnabled
     case .menuBar: enabled = gIsMenuBarHiderEnabled

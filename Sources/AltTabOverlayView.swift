@@ -133,7 +133,7 @@ public struct AltTabOverlayView: View {
         }
 
         return ScrollViewReader { proxy in
-            ScrollView(.vertical, showsIndicators: false) {
+            ScrollView(.vertical, showsIndicators: rows.count > layout.visibleRows) {
                 VStack(spacing: layout.rowSpacing) {
                     ForEach(0..<rows.count, id: \.self) { rowIndex in
                         HStack(spacing: layout.colSpacing) {
@@ -153,7 +153,6 @@ public struct AltTabOverlayView: View {
                                         windowManager.closeSelectedWindow()
                                     }
                                 )
-                                .id(index)
                             }
 
                             // Keep grid columns flush to the left on ragged last rows
@@ -164,15 +163,24 @@ public struct AltTabOverlayView: View {
                                 }
                             }
                         }
+                        .id("row_\(rowIndex)")
                     }
                 }
                 .padding(.horizontal, 18)
                 .padding(.vertical, 4)
             }
-            .onChange(of: windowManager.selectedIndex) {
+            .scrollDisabled(rows.count <= layout.visibleRows)
+            .onChange(of: windowManager.topVisibleRow) {
+                guard rows.count > layout.visibleRows else { return }
+                let target = min(max(0, windowManager.topVisibleRow), max(0, rows.count - 1))
                 withAnimation(.easeOut(duration: 0.12)) {
-                    proxy.scrollTo(windowManager.selectedIndex, anchor: .center)
+                    proxy.scrollTo("row_\(target)", anchor: .top)
                 }
+            }
+            .onChange(of: windowManager.overlaySessionID) {
+                // Reset ScrollView position cleanly on every new ⌘⇥ session (panel is reused across openings).
+                let target = min(max(0, windowManager.topVisibleRow), max(0, rows.count - 1))
+                proxy.scrollTo("row_\(target)", anchor: .top)
             }
         }
     }

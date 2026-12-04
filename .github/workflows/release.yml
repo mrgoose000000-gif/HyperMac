@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   build-and-release:
-    name: Build & Release (Apple Silicon)
+    name: Build & Release (Universal 2)
     runs-on: macos-15
     steps:
       - name: Checkout Repository
@@ -127,7 +127,7 @@ jobs:
           esac
 
       - name: Compile and Package HyperMac Bundle
-        run: ./build.sh --no-run
+        run: ./build.sh --no-run --universal
         env:
           CI: true
           HYPERMAC_SIGN_IDENTITY: HyperMac Self-Signed

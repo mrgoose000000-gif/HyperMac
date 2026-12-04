@@ -10,6 +10,11 @@ public enum ResizeHandle: CaseIterable, Sendable {
     case bottomLeft, bottomCenter, bottomRight
 }
 
+public enum ScreenshotCaptureMode: Equatable, Sendable {
+    case standard
+    case ocr
+}
+
 // MARK: - Dynamic CoreGraphics Loader for Instant Screen Capture
 
 private typealias CGWindowListCreateImageFunc = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
@@ -43,11 +48,15 @@ public class ScreenshotManager: ObservableObject {
 
     // Active Capture State
     @Published public var isActive: Bool = false
+    @Published public var captureMode: ScreenshotCaptureMode = .standard
+    @Published public private(set) var isRunningOCR: Bool = false
     @Published public var screenImage: CGImage? = nil {
         didSet {
             blurGeneration &+= 1
+            ocrGeneration &+= 1
             blurredScreenImage = nil
             isPreparingBlur = false
+            isRunningOCR = false
             annotationError = nil
         }
     }
@@ -55,7 +64,9 @@ public class ScreenshotManager: ObservableObject {
     @Published public private(set) var isPreparingBlur = false
     @Published public private(set) var annotationError: String?
     private var blurGeneration = 0
+    private var ocrGeneration = 0
     private let blurQueue = DispatchQueue(label: "com.opensource.hypermac.screenshot.blur", qos: .userInitiated)
+    private let ocrQueue = DispatchQueue(label: "com.opensource.hypermac.screenshot.ocr", qos: .userInitiated)
     @Published public var screenNSImage: NSImage? = nil
     @Published public var screenFrame: NSRect = .zero
     @Published public var scaleFactor: CGFloat = 2.0
@@ -132,9 +143,9 @@ public class ScreenshotManager: ObservableObject {
         gIsScreenshotEnabled = self.isScreenshotEnabled
     }
 
-    // MARK: - Start Snipping / Freeze Screen (LightShot Style)
+    // MARK: - Start Snipping / Freeze Screen (LightShot Style + Instant OCR)
 
-    public func startCapture() {
+    public func startCapture(mode: ScreenshotCaptureMode = .standard) {
         guard isScreenshotEnabled else { return }
         guard !isActive else { return }
 
@@ -161,6 +172,7 @@ public class ScreenshotManager: ObservableObject {
             return
         }
 
+        self.captureMode = mode
         self.screenImage = capturedImage
         self.scaleFactor = CGFloat(capturedImage.width) / frame.width
         let nsImg = NSImage(cgImage: capturedImage, size: frame.size)
@@ -176,6 +188,7 @@ public class ScreenshotManager: ObservableObject {
         self.isColorPaletteExpanded = false
         self.toastMessage = nil
         self.isSpaceHeld = false
+        self.isRunningOCR = false
 
         // 3. Create or update overlay panel on the target screen
         createOrUpdateOverlayPanel(on: targetScreen)
@@ -276,6 +289,8 @@ public class ScreenshotManager: ObservableObject {
         }
         self.isActive = false
         gIsScreenshotActive = false
+        self.captureMode = .standard
+        self.isRunningOCR = false
         self.screenImage = nil
         self.screenNSImage = nil
         resetAnnotations()
@@ -535,6 +550,84 @@ public class ScreenshotManager: ObservableObject {
         }
 
         cancelCapture()
+    }
+
+    // MARK: - OCR Text Extraction (Apple Vision Offline VI + EN)
+
+    public func extractTextWithOCR() {
+        guard !isRunningOCR else { return }
+        guard let baseCG = screenImage else { return }
+        guard selectionRect.width >= 5 && selectionRect.height >= 5 else { return }
+
+        commitTextEditing()
+        annotationError = nil
+
+        let scale = self.scaleFactor
+        let cropRect = CGRect(
+            x: max(0, round(selectionRect.origin.x * scale)),
+            y: max(0, round(selectionRect.origin.y * scale)),
+            width: round(selectionRect.width * scale),
+            height: round(selectionRect.height * scale)
+        ).intersection(CGRect(x: 0, y: 0, width: baseCG.width, height: baseCG.height))
+
+        guard cropRect.width >= 4, cropRect.height >= 4,
+              let croppedCG = baseCG.cropping(to: cropRect) else {
+            annotationError = tr("Vùng chọn quá nhỏ để nhận diện chữ.", "Selected area is too small for OCR.")
+            return
+        }
+
+        isRunningOCR = true
+        ocrGeneration &+= 1
+        let generation = ocrGeneration
+        let capturedScreenFrame = self.screenFrame
+
+        ocrQueue.async { [weak self] in
+            let result: Result<String, Error>
+            do {
+                let text = try ScreenshotOCREngine.recognizeText(in: croppedCG)
+                result = .success(text)
+            } catch {
+                result = .failure(error)
+            }
+
+            DispatchQueue.main.async {
+                guard let self, self.ocrGeneration == generation, self.isActive else { return }
+                self.isRunningOCR = false
+                let targetScreen = NSScreen.screens.first(where: { $0.frame == capturedScreenFrame }) ?? NSScreen.main
+
+                switch result {
+                case .success(let extracted):
+                    let cleaned = extracted.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !cleaned.isEmpty else {
+                        self.annotationError = tr("Không tìm thấy chữ nào trong vùng chọn. Thử kéo rộng hơn.", "No text detected in selection. Try selecting a wider area.")
+                        return
+                    }
+
+                    let pb = NSPasteboard.general
+                    pb.clearContents()
+                    pb.setString(cleaned, forType: .string)
+
+                    NSSound(named: "Glass")?.play()
+                    let preview = cleaned
+                        .replacingOccurrences(of: "\n", with: " ")
+                        .trimmingCharacters(in: .whitespaces)
+                    let shortPreview = preview.count > 70 ? String(preview.prefix(70)) + "…" : preview
+
+                    self.cancelCapture()
+                    OSDManager.shared.showToast(
+                        icon: "text.viewfinder",
+                        title: tr("Đã quét \(cleaned.count) ký tự vào Clipboard", "Copied \(cleaned.count) chars to Clipboard"),
+                        subtitle: shortPreview,
+                        on: targetScreen
+                    )
+                    appLog("🔤 OCR extracted \(cleaned.count) chars to clipboard")
+
+                case .failure(let error):
+                    self.annotationError = tr("Lỗi nhận diện chữ: \(error.localizedDescription)", "OCR failed: \(error.localizedDescription)")
+                    appLog("⚠️ OCR failed: \(error)")
+                }
+            }
+        }
     }
 }
 

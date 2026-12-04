@@ -63,6 +63,9 @@ public struct ScreenshotOverlayView: View {
                                 if !manager.hasSelection {
                                     if manager.selectionRect.width > 20 && manager.selectionRect.height > 20 {
                                         manager.hasSelection = true
+                                        if manager.captureMode == .ocr {
+                                            manager.extractTextWithOCR()
+                                        }
                                     } else {
                                         manager.selectionRect = .zero
                                         manager.hasSelection = false
@@ -91,11 +94,16 @@ public struct ScreenshotOverlayView: View {
     // MARK: - Initial Hint Bar
 
     private func initialHintBar(in geo: GeometryProxy) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "viewfinder")
+        let isOCR = manager.captureMode == .ocr
+        return HStack(spacing: 8) {
+            Image(systemName: isOCR ? "text.viewfinder" : "viewfinder")
                 .font(.system(size: FS.body, weight: .semibold))
                 .foregroundStyle(Color.accentColor)
-            if NSScreen.screens.count > 1 {
+            if isOCR {
+                Text(tr("Quét chữ (OCR): Kéo chọn vùng chứa chữ — tự copy ngay khi thả chuột • ⎋ Huỷ", "Text OCR: Drag over text — auto-copies on release • ⎋ Cancel"))
+                    .font(.system(size: FS.label, weight: .semibold))
+                    .foregroundStyle(Color.white)
+            } else if NSScreen.screens.count > 1 {
                 Text(tr("Kéo chọn vùng • Đè Space di chuyển • ⇥ Đổi màn • ⎋ Huỷ", "Drag area • Hold Space to move • ⇥ Switch screen • ⎋ Cancel"))
                     .font(.system(size: FS.label, weight: .semibold))
                     .foregroundStyle(Color.white)
@@ -176,14 +184,16 @@ public struct ScreenshotOverlayView: View {
 
     private var annotationStatus: some View {
         HStack(spacing: 6) {
-            if manager.isPreparingBlur {
+            if manager.isPreparingBlur || manager.isRunningOCR {
                 ProgressView().controlSize(.small)
             }
-            Text(manager.annotationError ?? (manager.isPreparingBlur
-                ? tr("Đang chuẩn bị làm mờ…", "Preparing blur…")
-                : manager.currentTool == .text
-                    ? tr("Nhấp để thêm chữ · Nhấp vào chữ để sửa", "Click to add text · Click text to edit")
-                    : tr("Kéo khoanh vùng cần làm mờ pixel", "Drag over the area to pixelate")))
+            Text(manager.annotationError ?? (manager.isRunningOCR
+                ? tr("Đang quét chữ (OCR)…", "Recognizing text (OCR)…")
+                : manager.isPreparingBlur
+                    ? tr("Đang chuẩn bị làm mờ…", "Preparing blur…")
+                    : manager.currentTool == .text
+                        ? tr("Nhấp để thêm chữ · Nhấp vào chữ để sửa", "Click to add text · Click text to edit")
+                        : tr("Kéo khoanh vùng cần làm mờ pixel", "Drag over the area to pixelate")))
                 .font(.system(size: FS.label, weight: .medium))
                 .foregroundStyle(manager.annotationError == nil ? Color.white : Color.orange)
                 .fixedSize(horizontal: false, vertical: true)
@@ -542,7 +552,7 @@ public struct ScreenshotOverlayView: View {
         let bottomBarH: CGFloat = 38
         let bottomOnBelow = (sel.maxY + bottomBarH + 12) <= geo.size.height
         var bottomY = bottomOnBelow ? (sel.maxY + 6) : max(10, sel.minY - bottomBarH - 6)
-        let bottomBarW: CGFloat = min(280, geo.size.width - 20)
+        let bottomBarW: CGFloat = min(408, geo.size.width - 20)
         let bottomX = min(geo.size.width - bottomBarW - 10, max(10, sel.maxX - bottomBarW))
         let sideBounds = CGRect(x: sideX, y: sideY, width: sideBarW, height: sideBarH)
         if sideBounds.intersects(CGRect(x: bottomX, y: bottomY, width: bottomBarW, height: bottomBarH)) {
@@ -556,12 +566,12 @@ public struct ScreenshotOverlayView: View {
                 .frame(width: sideBarW)
                 .offset(x: sideX, y: sideY)
 
-            // 2. Bottom Toolbar: Copy (⌘C), Save (⌘S), Close (⎋)
+            // 2. Bottom Toolbar: Copy (⌘C), OCR (⌘O), Save (⌘S), Close (⎋)
             bottomActionBar
                 .frame(width: bottomBarW)
                 .offset(x: bottomX, y: bottomY)
 
-            if manager.currentTool == .text || manager.currentTool == .blur || manager.annotationError != nil {
+            if manager.currentTool == .text || manager.currentTool == .blur || manager.isRunningOCR || manager.annotationError != nil {
                 annotationStatus
                     .frame(maxWidth: min(360, geo.size.width - 20))
                     .position(x: min(geo.size.width - min(360, geo.size.width - 20) / 2 - 10,
@@ -741,7 +751,36 @@ public struct ScreenshotOverlayView: View {
             .disabled(!manager.canExport)
             .help(tr("Sao chép ảnh chất lượng cao vào Clipboard (⌘C)", "Copy high-res image to clipboard (⌘C)"))
 
-            // 2. Save Button (⌘S -> Downloads/Screenshots)
+            // 2. OCR Extract Text Button (⌘O)
+            Button {
+                manager.extractTextWithOCR()
+            } label: {
+                HStack(spacing: 4) {
+                    if manager.isRunningOCR {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .scaleEffect(0.75)
+                    } else {
+                        Image(systemName: "text.viewfinder")
+                            .font(.system(size: FS.caption))
+                    }
+                    Text(tr("Quét chữ (⌘O)", "OCR (⌘O)"))
+                        .font(.system(size: FS.caption, weight: .semibold))
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(
+                    RoundedRectangle(cornerRadius: Rad.sm, style: .continuous)
+                        .fill(Color.white.opacity(0.18))
+                )
+                .foregroundStyle(.white)
+            }
+            .buttonStyle(.plain)
+            .disabled(manager.isRunningOCR)
+            .help(tr("Nhận diện và sao chép văn bản tiếng Việt / Anh từ vùng chọn (⌘O)", "Extract and copy text from selection via Apple Vision OCR (⌘O)"))
+
+            // 3. Save Button (⌘S -> Downloads/Screenshots)
             Button {
                 manager.saveToDownloads()
             } label: {

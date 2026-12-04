@@ -1,6 +1,6 @@
 # ⚡ HyperMac — Siêu Tiện Ích Tất-Cả-Trong-Một Cho Mac (Apple Silicon)
 
-[![Version](https://img.shields.io/badge/version-v1.9.8-blue.svg)](https://github.com/mrgoose000000-gif/HyperMac/releases/latest)
+[![Version](https://img.shields.io/badge/version-v2.0.1-blue.svg)](https://github.com/mrgoose000000-gif/HyperMac/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-macOS%2014.0%2B-black.svg)](https://github.com/mrgoose000000-gif/HyperMac)
 [![Architecture](https://img.shields.io/badge/architecture-Apple%20Silicon%20(arm64)-brightgreen.svg)](https://github.com/mrgoose000000-gif/HyperMac)
 [![Memory Footprint](https://img.shields.io/badge/RAM-~45MB-success.svg)](https://github.com/mrgoose000000-gif/HyperMac)
@@ -11,6 +11,10 @@
 > 
 > **Bartender & Hidden Bar** (Gom gọn thanh Menu Bar) + **CleanMyMac & AppCleaner** (Dọn rác hệ thống & Gỡ app tận gốc) + **Rectangle** (Chia cửa sổ) + **AltTab** (Chuyển cửa sổ đa hàng) + **Finder Cut & Paste** (Cắt & Dán tệp Windows-style) + **Maccy** (Lịch sử Clipboard) + **AlDente Pro** (Khóa sạc 80% SMC) + **BetterDisplay** (Chỉnh sáng màn ngoài F1/F2) + **Nhiệt độ & Điều khiển quạt** (Đo nhiệt độ nhân CPU/GPU từ AppleSMC + cảm biến HID PMU & điều khiển đa quạt) + **Đo tốc độ chép file** (ổ vật lý & NAS qua LAN).
 
+Từ v2.0.1, HyperMac miễn phí và mã nguồn mở. App không yêu cầu kích hoạt và không kết nối dịch vụ cấp phép cũ. Donate là ủng hộ tự nguyện.
+
+Nếu đang dùng v2.0.0, hãy thoát HyperMac rồi thay ứng dụng trong Applications bằng bản mới. Không cần xóa dữ liệu HyperMac. Đã mua bản v2.0.0? Mở **Hoàn tiền** ở chân bảng điều khiển để sao chép mã đã lưu. Nếu không còn mã, liên hệ tác giả để đối chiếu giao dịch.
+
 ---
 
 ## 📥 TẢI VỀ & CÀI ĐẶT NHANH (Trong 30 Giây)
@@ -18,7 +22,7 @@
 ### ⬇️ Bước 1: Tải bộ cài dựng sẵn
 Bấm vào nút bên dưới để tải về phiên bản mới nhất:
 
-[![Download HyperMac](https://img.shields.io/badge/📥_TẢI_VỀ-HyperMac.zip_(v1.9.8)-2563EB?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/mrgoose000000-gif/HyperMac/releases/latest/download/HyperMac.zip)
+[![Download HyperMac](https://img.shields.io/badge/📥_TẢI_VỀ-HyperMac.zip_(v2.0.1)-2563EB?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/mrgoose000000-gif/HyperMac/releases/latest/download/HyperMac.zip)
 
 *(Hoặc vào trang [GitHub Releases](https://github.com/mrgoose000000-gif/HyperMac/releases) để xem danh sách tất cả các bản phát hành).*
 
@@ -221,6 +225,12 @@ chmod +x build.sh
 ---
 
 ## 📝 Nhật Ký Phiên Bản (Changelog)
+
+### [v2.0.1]
+
+- HyperMac trở lại mã nguồn mở và miễn phí cho tất cả. Bỏ kích hoạt, thời hạn dùng thử và thanh toán trong ứng dụng.
+- Nút Donate đã trở lại để mọi người có thể ủng hộ tự nguyện.
+- Đã mua bản v2.0.0? Mở HyperMac → Hoàn tiền để xem và sao chép mã bản quyền đã lưu trên máy. Điền mã vào biểu mẫu do tác giả thông báo.
 
 ### [v1.9.8] — 2026-11-15
 - **🖥️ Chỉnh Độ Phân Giải & Tần Số Quét Từng Màn Hình (Resolution & Refresh Rate):**

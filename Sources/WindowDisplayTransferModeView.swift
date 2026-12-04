@@ -22,8 +22,8 @@ struct WindowDisplayTransferModeView: View {
             .font(.system(size: FS.body))
             .accessibilityIdentifier("windowDisplayTransferMode")
             Text(settings.mode == .keepSize
-                 ? tr("Giữ kích thước cửa sổ thường, thu nhỏ nếu không vừa. Cửa sổ bám mép hoặc phóng lớn thích ứng với màn đích.",
-                      "Keep ordinary window sizes, shrinking only to fit. Edge-spanning or maximized windows adapt to the destination.")
+                 ? tr("Giữ chiều rộng và chiều cao, kể cả cửa sổ đang phóng lớn. Chỉ thu nhỏ nếu không vừa màn đích.",
+                      "Keep width and height, even for maximized windows. Shrink only when the destination is too small.")
                  : tr("Co giãn chiều rộng và chiều cao theo tỷ lệ màn đích. Giữ bố cục nửa màn hình hoặc góc màn hình.",
                       "Scale width and height with the destination display. Keep half-screen and corner layouts."))
                 .font(.system(size: FS.caption))

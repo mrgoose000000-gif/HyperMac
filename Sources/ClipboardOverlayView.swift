@@ -1,7 +1,10 @@
 import SwiftUI
 import AppKit
 
-// MARK: - Clipboard HUD Overlay View (Hallmark Liquid Glass Design)
+// Hallmark · component: clipboard hud · genre: modern-minimal · theme: HyperMac native
+// Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V4
+// Single-line footer controls (no 2-line button wraps), full keyboard scroll tracking, borderless chrome.
+// MARK: - Clipboard HUD Overlay View
 
 public struct ClipboardOverlayView: View {
     @ObservedObject var manager: ClipboardManager
@@ -12,14 +15,13 @@ public struct ClipboardOverlayView: View {
 
     public var body: some View {
         ZStack {
-            // Visual Effect Background
+            // Visual Effect Background (flush to panel bounds — zero top gap)
             VisualEffectBackground(material: .hudWindow, blendingMode: .behindWindow)
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(Color.white.opacity(0.18), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(Color.white.opacity(0.16), lineWidth: 1)
                 )
-                .shadow(color: Color.black.opacity(0.45), radius: 30, y: 10)
 
             VStack(spacing: 0) {
                 // Top Search & Filter Header
@@ -42,8 +44,9 @@ public struct ClipboardOverlayView: View {
                 // Bottom Footer & Hotkey Hints
                 footerBar
             }
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
-        .frame(width: 430, height: 520)
+        .frame(width: 460, height: 520)
     }
 
     // MARK: - Top Search Bar
@@ -94,28 +97,30 @@ public struct ClipboardOverlayView: View {
 
     private var categoryBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 ForEach([ClipType.all, .text, .image, .url, .file, .color], id: \.self) { type in
                     Button {
                         manager.selectedFilter = type
                     } label: {
-                        HStack(spacing: 4) {
+                        HStack(spacing: 3.5) {
                             Image(systemName: type.icon)
                                 .font(.system(size: FS.caption))
                             Text(type.title)
                                 .font(.system(size: FS.caption, weight: manager.selectedFilter == type ? .semibold : .medium))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                         }
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3.5)
                         .background(
-                            Capsule().fill(manager.selectedFilter == type ? Color.accentColor : Color.primary.opacity(0.06))
+                            Capsule().fill(manager.selectedFilter == type ? Color.accentColor : Color.primary.opacity(0.07))
                         )
                         .foregroundStyle(manager.selectedFilter == type ? Color.white : Color.primary)
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 12)
             .padding(.vertical, 6)
         }
     }
@@ -133,6 +138,14 @@ public struct ClipboardOverlayView: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
+            }
+            .onChange(of: manager.selectedIndex) {
+                let items = manager.filteredItems
+                guard manager.selectedIndex >= 0, manager.selectedIndex < items.count else { return }
+                let targetID = items[manager.selectedIndex].id
+                withAnimation(.easeOut(duration: 0.12)) {
+                    proxy.scrollTo(targetID)
+                }
             }
         }
     }
@@ -362,8 +375,8 @@ public struct ClipboardOverlayView: View {
                                 .lineLimit(2)
                                 .multilineTextAlignment(.leading)
 
-                            if let text = item.plainText, text != item.title {
-                                Text(text.replacingOccurrences(of: "\n", with: " "))
+                            if let secondary = secondaryTextPreview(for: item) {
+                                Text(secondary)
                                     .font(.system(size: FS.caption))
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
@@ -415,40 +428,68 @@ public struct ClipboardOverlayView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private func secondaryTextPreview(for item: ClipItem) -> String? {
+        if let text = item.plainText {
+            let lines = text
+                .components(separatedBy: .newlines)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+            if lines.count > 1 {
+                return lines.dropFirst().joined(separator: " · ")
+            }
+        }
+        return item.detail.isEmpty ? nil : item.detail
+    }
+
     // MARK: - Bottom Footer Bar
 
     private var footerBar: some View {
-        HStack {
-            // Key hints
-            HStack(spacing: 8) {
-                legendItem(key: "↵", label: tr("Dán", "Paste"))
-                legendItem(key: "1-9", label: tr("Nhanh", "Quick"))
-                legendItem(key: "⌘↑↓", label: tr("Đổi vị trí", "Reorder"))
-                legendItem(key: "⌥P", label: tr("Ghim", "Pin"))
-                legendItem(key: "⌥⌫", label: tr("Xóa", "Delete"))
-                legendItem(key: "⎋", label: tr("Đóng", "Close"))
+        HStack(spacing: 8) {
+            if let msg = manager.cleanupMessage {
+                Text(msg)
+                    .font(.system(size: FS.caption, weight: .medium))
+                    .foregroundStyle(manager.pendingClearAllConfirm ? Tone.warn : .secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            } else {
+                // Single-line compact hotkey hints (never wraps to 2 lines)
+                HStack(spacing: 8) {
+                    legendItem(key: "↵", label: tr("Dán", "Paste"))
+                    legendItem(key: "1-9", label: tr("Nhanh", "Quick"))
+                    legendItem(key: "⌥P", label: tr("Ghim", "Pin"))
+                    legendItem(key: "⌥⌫", label: tr("Xóa", "Del"))
+                }
             }
 
-            Spacer()
+            Spacer(minLength: 6)
 
-            // Count & Clear button
+            // Count & 2-click Safe Clear button
             HStack(spacing: 6) {
-                Text(tr("\(manager.filteredItems.count) mục", "\(manager.filteredItems.count) items"))
+                Text(tr("\(manager.filteredItems.count) mục", "\(manager.filteredItems.count)"))
                     .font(.system(size: FS.caption, weight: .semibold))
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
 
-                Button(tr("Xóa hết", "Clear All")) {
-                    manager.clearAllHistory()
+                Button {
+                    manager.requestClearAllUnpinned()
+                } label: {
+                    Text(manager.pendingClearAllConfirm ? tr("Xác nhận?", "Confirm?") : tr("Xóa hết", "Clear"))
+                        .font(.system(size: FS.caption, weight: .semibold))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .foregroundStyle(manager.pendingClearAllConfirm ? Color.white : Tone.bad)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2.5)
+                        .background(
+                            Capsule().fill(manager.pendingClearAllConfirm ? Tone.bad : Tone.bad.opacity(0.14))
+                        )
                 }
-                .font(.system(size: FS.caption, weight: .semibold))
                 .buttonStyle(.plain)
-                .foregroundStyle(.red.opacity(0.8))
-                .padding(.horizontal, 4)
-                .padding(.vertical, 1.5)
-                .background(Capsule().fill(Color.red.opacity(0.1)))
+                .help(tr("Bấm 2 lần để xóa toàn bộ mục chưa ghim", "Click twice to clear all unpinned items"))
             }
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(Color.primary.opacity(0.02))
     }
@@ -457,13 +498,18 @@ public struct ClipboardOverlayView: View {
         HStack(spacing: 3) {
             Text(key)
                 .font(.system(size: FS.caption, weight: .semibold, design: .monospaced))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, 4)
                 .padding(.vertical, 1.5)
-                .background(RoundedRectangle(cornerRadius: Rad.sm).fill(Color.primary.opacity(0.08)))
+                .background(RoundedRectangle(cornerRadius: Rad.sm).fill(Color.primary.opacity(0.10)))
             Text(label)
                 .font(.system(size: FS.caption))
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
         }
+        .fixedSize(horizontal: true, vertical: false)
     }
 }
 

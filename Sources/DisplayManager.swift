@@ -26,10 +26,12 @@ public struct DisplayInfo: Identifiable, Equatable, Sendable {
     }
 }
 
-// MARK: - Private DisplayServices Function Signatures (Apple Silicon Native)
+// MARK: - Private DisplayServices & Legacy Intel IOKit Brightness Function Signatures
 
 private typealias GetBrightnessFunc = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
 private typealias SetBrightnessFunc = @convention(c) (CGDirectDisplayID, Float) -> Int32
+private typealias IODisplayGetFloatParamFunc = @convention(c) (io_service_t, IOOptionBits, CFString, UnsafeMutablePointer<Float>) -> kern_return_t
+private typealias IODisplaySetFloatParamFunc = @convention(c) (io_service_t, IOOptionBits, CFString, Float) -> kern_return_t
 
 // MARK: - Display Manager
 
@@ -61,18 +63,29 @@ public class DisplayManager: ObservableObject {
     private var cachedDisplayResolutions: [CGDirectDisplayID: String] = [:]
     private var dsGetBrightness: GetBrightnessFunc?
     private var dsSetBrightness: SetBrightnessFunc?
+    private var ioGetFloatParam: IODisplayGetFloatParamFunc?
+    private var ioSetFloatParam: IODisplaySetFloatParamFunc?
     private var permCheckTimer: Timer?
     private var accessibilityObserver: NSObjectProtocol?
 
     private init() {
         appLog("🚀 DisplayManager: Initializing...")
-        // Load DisplayServices for Apple Silicon Built-in display brightness
+        // Load DisplayServices for Built-in display brightness (Apple Silicon & modern Intel)
         if let handle = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_NOW) {
             if let symGet = dlsym(handle, "DisplayServicesGetBrightness") {
                 self.dsGetBrightness = unsafeBitCast(symGet, to: GetBrightnessFunc.self)
             }
             if let symSet = dlsym(handle, "DisplayServicesSetBrightness") {
                 self.dsSetBrightness = unsafeBitCast(symSet, to: SetBrightnessFunc.self)
+            }
+        }
+        // Load IOKit IODisplayConnect fallback for older Intel MacBooks / discrete GPUs
+        if let ioHandle = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_LAZY) {
+            if let symGet = dlsym(ioHandle, "IODisplayGetFloatParameter") {
+                self.ioGetFloatParam = unsafeBitCast(symGet, to: IODisplayGetFloatParamFunc.self)
+            }
+            if let symSet = dlsym(ioHandle, "IODisplaySetFloatParameter") {
+                self.ioSetFloatParam = unsafeBitCast(symSet, to: IODisplaySetFloatParamFunc.self)
             }
         }
 
@@ -395,7 +408,36 @@ public class DisplayManager: ObservableObject {
         return tr("Màn hình ngoài \(fallbackNum)", "External Display \(fallbackNum)")
     }
 
-    // MARK: - Built-in Brightness via DisplayServices (Apple Silicon Native)
+    // MARK: - Built-in Brightness via DisplayServices (with Legacy Intel IOKit Fallback)
+
+    private func matchingIODisplayService(for displayID: CGDirectDisplayID) -> io_service_t {
+        let targetVendor = CGDisplayVendorNumber(displayID)
+        let targetModel = CGDisplayModelNumber(displayID)
+        var iter: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IODisplayConnect"), &iter) == kIOReturnSuccess else {
+            return 0
+        }
+        defer { IOObjectRelease(iter) }
+        var fallbackService: io_service_t = 0
+        while true {
+            let service = IOIteratorNext(iter)
+            if service == 0 { break }
+            if let info = IODisplayCreateInfoDictionary(service, kIODisplayOnlyPreferredName)?.takeRetainedValue() as? [String: Any] {
+                let vendor = (info[kDisplayVendorIDKey] as? UInt32) ?? 0
+                let model = (info[kDisplayProductIDKey] as? UInt32) ?? 0
+                if vendor == targetVendor && model == targetModel {
+                    if fallbackService != 0 { IOObjectRelease(fallbackService) }
+                    return service
+                }
+            }
+            if fallbackService == 0 {
+                fallbackService = service
+            } else {
+                IOObjectRelease(service)
+            }
+        }
+        return fallbackService
+    }
 
     private func getBuiltInBrightness(displayID: CGDirectDisplayID) -> Double {
         if let getFn = dsGetBrightness {
@@ -404,12 +446,30 @@ public class DisplayManager: ObservableObject {
                 return Double(val)
             }
         }
+        if let ioGet = ioGetFloatParam {
+            let svc = matchingIODisplayService(for: displayID)
+            if svc != 0 {
+                defer { IOObjectRelease(svc) }
+                var val: Float = 0.5
+                if ioGet(svc, 0, "brightness" as CFString, &val) == kIOReturnSuccess {
+                    return Double(val)
+                }
+            }
+        }
         return 0.5
     }
 
     private func setBuiltInBrightness(displayID: CGDirectDisplayID, value: Float) {
-        if let setFn = dsSetBrightness {
-            _ = setFn(displayID, max(0.0, min(1.0, value)))
+        let clamped = max(0.0, min(1.0, value))
+        if let setFn = dsSetBrightness, setFn(displayID, clamped) == 0 {
+            return
+        }
+        if let ioSet = ioSetFloatParam {
+            let svc = matchingIODisplayService(for: displayID)
+            if svc != 0 {
+                defer { IOObjectRelease(svc) }
+                _ = ioSet(svc, 0, "brightness" as CFString, clamped)
+            }
         }
     }
 

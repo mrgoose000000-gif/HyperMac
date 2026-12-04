@@ -137,4 +137,14 @@ public final class AppleSMCClient: @unchecked Sendable {
         guard sz > 0 && sz <= 32, let val = call(cmd: 5, key: code, size: UInt32(sz)) else { return nil }
         return Array(val[48..<(48 + sz)])
     }
+
+    /// Kiểm tra khóa SMC có tồn tại trên phần cứng hiện tại hay không (runtime detection Apple Silicon / Intel).
+    public func keyExists(_ keyName: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        let code = Self.fourCC(keyName)
+        guard let info = call(cmd: 9, key: code) else { return false }
+        let sz = Int(Self.u32(info, 28))
+        return sz > 0 && sz <= 32
+    }
 }

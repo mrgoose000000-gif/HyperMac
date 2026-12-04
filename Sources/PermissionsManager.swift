@@ -37,8 +37,13 @@ public class PermissionsManager: ObservableObject {
     private var isPopoverVisible = false
     private var activeObserver: NSObjectProtocol?
 
+    /// Chỉ yêu cầu SMC Helper khi phần cứng thực sự hỗ trợ khóa sạc pin hoặc có quạt điều khiển được.
+    public var needsSMCHelper: Bool {
+        (BatteryManager.shared.hasBattery && BatteryManager.shared.chargeLimitSupported) || FanManager.shared.fanCount > 0
+    }
+
     public var allGranted: Bool {
-        hasAccessibility && hasScreenCapture && hasSMCHelper
+        hasAccessibility && hasScreenCapture && (!needsSMCHelper || hasSMCHelper)
     }
 
     public var requiredGranted: Bool {
@@ -49,7 +54,7 @@ public class PermissionsManager: ObservableObject {
         var count = 0
         if !hasAccessibility { count += 1 }
         if !hasScreenCapture { count += 1 }
-        if !hasSMCHelper { count += 1 }
+        if needsSMCHelper && !hasSMCHelper { count += 1 }
         return count
     }
 

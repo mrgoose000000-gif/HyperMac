@@ -67,12 +67,11 @@ struct VersionManifest: Decodable {
 public class UpdateManager: NSObject, ObservableObject, URLSessionDownloadDelegate {
     public static let shared = UpdateManager()
 
-    public static let currentVersion: String = "1.9.8"
+    public static let currentVersion: String = "2.0.1"
 
     @Published public var state: UpdateState = .idle
     @Published public var downloadProgress: Double = 0.0
     @Published public var showUpdateModal: Bool = false
-    @Published public var showDonateModal: Bool = false
     @Published public var hasNewUpdate: Bool = false
     @Published public var latestVersionString: String = ""
     @Published public var releaseNotes: String = ""

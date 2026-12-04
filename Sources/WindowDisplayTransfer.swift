@@ -33,9 +33,9 @@ enum WindowDisplayTransfer {
         rect.width.isFinite && rect.height.isFinite && rect.width > 0 && rect.height > 0
     }
 
-    /// Preserve ordinary window sizes in logical points, following source edge contacts.
-    /// A window spanning an axis continues to span it. Three-edge windows moving between
-    /// landscape and portrait keep their size and center along their anchored edge instead.
+    /// Preserve every window's dimensions in logical points, including maximized/edge-spanning
+    /// windows. Only shrink an axis when it cannot fit on the destination. Edge contacts affect
+    /// placement only; spanning both source edges centers that axis on the destination.
     static func keepingSize(window: CGRect, source: CGRect, destination: CGRect) -> CGRect {
         guard isValid(window), isValid(source), isValid(destination) else { return window }
         let tolerance: CGFloat = 4
@@ -43,27 +43,17 @@ enum WindowDisplayTransfer {
         let right = source.maxX - window.maxX <= tolerance
         let top = window.minY - source.minY <= tolerance
         let bottom = source.maxY - window.maxY <= tolerance
-        let rotates = (source.width > source.height && destination.width < destination.height) ||
-            (source.width < source.height && destination.width > destination.height)
 
         func axis(start: CGFloat, length: CGFloat, sourceStart: CGFloat, sourceLength: CGFloat,
-                  targetStart: CGFloat, targetLength: CGFloat, nearStart: Bool, nearEnd: Bool,
-                  centerSpanning: Bool) -> (CGFloat, CGFloat) {
+                  targetStart: CGFloat, targetLength: CGFloat, nearStart: Bool, nearEnd: Bool) -> (CGFloat, CGFloat) {
             let startInset = max(0, start - sourceStart)
             let endInset = max(0, sourceStart + sourceLength - start - length)
-            if nearStart && nearEnd {
-                let first = min(startInset, targetLength / 2)
-                let last = min(endInset, targetLength / 2)
-                let span = targetLength - first - last
-                if centerSpanning && length < span {
-                    return (targetStart + (targetLength - length) / 2, length)
-                }
-                return (targetStart + first, span)
-            }
             let size = min(length, targetLength)
             let slack = targetLength - size
             let offset: CGFloat
-            if nearStart {
+            if nearStart && nearEnd {
+                offset = slack / 2
+            } else if nearStart {
                 offset = startInset
             } else if nearEnd {
                 offset = slack - endInset
@@ -77,11 +67,11 @@ enum WindowDisplayTransfer {
         let x = axis(start: window.minX, length: window.width,
                      sourceStart: source.minX, sourceLength: source.width,
                      targetStart: destination.minX, targetLength: destination.width,
-                     nearStart: left, nearEnd: right, centerSpanning: rotates && (top != bottom))
+                     nearStart: left, nearEnd: right)
         let y = axis(start: window.minY, length: window.height,
                      sourceStart: source.minY, sourceLength: source.height,
                      targetStart: destination.minY, targetLength: destination.height,
-                     nearStart: top, nearEnd: bottom, centerSpanning: rotates && (left != right))
+                     nearStart: top, nearEnd: bottom)
         return CGRect(x: x.0, y: y.0, width: x.1, height: y.1)
     }
 }

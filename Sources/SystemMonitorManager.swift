@@ -98,17 +98,23 @@ public final class SystemMonitorManager: ObservableObject {
         }
     }
 
+    /// Định dạng phần trăm cố định độ rộng 2 chữ số bằng Figure Space (\u{2007}) — rộng bằng hệt 1 chữ số tabular.
+    public static func fixedWidthPercent(_ value: Double) -> String {
+        let pct = max(0, min(100, Int(value.rounded())))
+        return pct < 10 ? "\u{2007}\(pct)%" : "\(pct)%"
+    }
+
     /// Chuỗi tóm tắt hiển thị trên Menu Bar theo các tùy chọn đang bật.
     public func formattedMenuBarSummary() -> String? {
         var parts: [String] = []
         if showCPURAMMenuBar {
-            let cpu = Int(cpuUsagePercent.rounded())
-            let ram = Int(ramUsagePercent.rounded())
-            parts.append("CPU \(cpu)% · RAM \(ram)%")
+            let cpu = Self.fixedWidthPercent(cpuUsagePercent)
+            let ram = Self.fixedWidthPercent(ramUsagePercent)
+            parts.append("CPU \(cpu) · RAM \(ram)")
         }
         if showGPUMenuBar && hasGPU {
-            let gpu = Int(gpuUsagePercent.rounded())
-            parts.append("GPU \(gpu)%")
+            let gpu = Self.fixedWidthPercent(gpuUsagePercent)
+            parts.append("GPU \(gpu)")
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }

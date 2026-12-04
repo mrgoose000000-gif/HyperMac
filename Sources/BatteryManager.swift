@@ -106,6 +106,64 @@ public final class NativePowerUIClient {
 public class BatteryManager: ObservableObject {
     public static let shared = BatteryManager()
 
+    /// Chuẩn hóa nhiệt độ pin từ AppleSmartBattery (°C) cho cả Apple Silicon & Intel:
+    /// - `VirtualTemperature`: centi-Celsius (vd `2639` → `26.39°C`).
+    /// - `Temperature`: theo chuẩn Smart Battery Spec là deci-Kelvin (`2996` → `299.6 K - 273.15 = 26.45°C`).
+    nonisolated public static func parseBatteryTemperatureCelsius(virtualTemp: Double?, rawTemperature: Double?) -> Double? {
+        if let vt = virtualTemp, vt > 0, vt < 12000 {
+            return vt / 100.0
+        }
+        if let raw = rawTemperature {
+            if raw >= 2000.0 && raw <= 4500.0 {
+                return (raw / 10.0) - 273.15
+            }
+            if raw > 0.0 && raw < 1500.0 {
+                return raw / 100.0
+            }
+        }
+        return nil
+    }
+
+    /// Kết quả quyết định trạng thái khóa sạc cho một chu kỳ đánh giá (thuần logic, kiểm thử được).
+    public enum ChargeLimitDecision: Equatable {
+        case inhibit(reachedLimit: Bool, inHysteresisBand: Bool)
+        case allowCharge(reachedLimit: Bool)
+    }
+
+    /// Xác định có nên khóa sạc hay tiếp tục nạp pin để tránh lỗi dừng non ở 78%–79% khi đang sạc lên 80%:
+    /// - Chưa chạm `chargeLimit` (`hasReachedLimit == false`): nạp thẳng lên đúng `chargeLimit` (80%).
+    /// - Đã chạm `chargeLimit` (`hasReachedLimit == true`): giữ Bypass AC trong vùng đệm `chargeLimit - 2 ... chargeLimit - 1`
+    ///   (78%–79%) để chống sạc nhồi lặt vặt, chỉ mở sạc bù khi tụt xuống `<= chargeLimit - 3` (77%).
+    nonisolated public static func evaluateChargeLimitAction(
+        currentLevel: Int,
+        chargeLimit: Int,
+        hasReachedLimit: Bool
+    ) -> ChargeLimitDecision {
+        let rechargeFloor = max(10, chargeLimit - 3)
+        if currentLevel >= chargeLimit {
+            return .inhibit(reachedLimit: true, inHysteresisBand: false)
+        }
+        if currentLevel <= rechargeFloor {
+            return .allowCharge(reachedLimit: false)
+        }
+        if hasReachedLimit {
+            return .inhibit(reachedLimit: true, inHysteresisBand: true)
+        }
+        return .allowCharge(reachedLimit: false)
+    }
+
+    /// Chuẩn hóa `MaxCapacity` về thang `0...100` (trên Intel `MaxCapacity` có đơn vị mAh, vd `4850`).
+    nonisolated public static func normalizeMaxCapacityPercent(maxCapacity: Int?, nominalCapacity: Int?, designCapacity: Int?) -> Int {
+        if let maxCap = maxCapacity, maxCap > 0, maxCap <= 100 {
+            return maxCap
+        }
+        let effectiveMax = nominalCapacity ?? maxCapacity ?? 0
+        if effectiveMax > 0, let design = designCapacity, design > 0 {
+            return min(100, max(0, Int((Double(effectiveMax) / Double(design) * 100.0).rounded())))
+        }
+        return 100
+    }
+
     // MARK: - Published State
     @Published public var hasBattery: Bool = true
     @Published public var currentLevel: Int = 100
@@ -144,6 +202,7 @@ public class BatteryManager: ObservableObject {
             updateAppNapProtection()
             if !isProtectionEnabled {
                 self.isBypassActive = false
+                self.hasReachedChargeLimit = false
                 setChargingInhibited(false, forceImmediate: true)
             }
             evaluatePowerManagement()
@@ -155,9 +214,16 @@ public class BatteryManager: ObservableObject {
         didSet {
             UserDefaults.standard.set(chargeLimit, forKey: "battery_charge_limit")
             lastAppliedLimit = 0 // Force immediate SMC re-apply on limit change
+            if currentLevel < chargeLimit {
+                hasReachedChargeLimit = false
+            }
             evaluatePowerManagement()
         }
     }
+
+    /// Chỉ bật `true` khi pin thực sự đã chạm `chargeLimit` trong phiên cắm sạc hiện tại
+    /// (ngăn lỗi cắt sạc sớm ở 78%–79% lúc đang nạp từ dưới lên).
+    private var hasReachedChargeLimit: Bool = false
 
     @Published public var isTopUpActive: Bool = false {
         didSet {
@@ -574,10 +640,30 @@ public class BatteryManager: ObservableObject {
             return
         }
 
-        setIfChanged(&self.currentLevel, dict["CurrentCapacity"] as? Int ?? self.currentLevel)
-        setIfChanged(&self.maxCapacityPercent, dict["MaxCapacity"] as? Int ?? 100)
-        setIfChanged(&self.nominalCapacity, dict["NominalChargeCapacity"] as? Int ?? self.nominalCapacity)
-        setIfChanged(&self.designCapacity, dict["DesignCapacity"] as? Int ?? self.designCapacity)
+        // Chuẩn hóa mức pin %: Apple Silicon trả trực tiếp 0..100, Intel trả mAh (vd 4850 / 5100)
+        let rawMaxCap = dict["MaxCapacity"] as? Int
+        if let cur = dict["CurrentCapacity"] as? Int {
+            let maxCap = rawMaxCap ?? 0
+            let normalizedPct: Int
+            if maxCap > 100 {
+                normalizedPct = min(100, max(0, Int((Double(cur) / Double(maxCap) * 100.0).rounded())))
+            } else {
+                normalizedPct = min(100, max(0, cur))
+            }
+            setIfChanged(&self.currentLevel, normalizedPct)
+        }
+        let nominalRaw = (dict["NominalChargeCapacity"] as? Int) ?? (dict["AppleRawMaxCapacity"] as? Int) ?? 0
+        if nominalRaw > 0 {
+            setIfChanged(&self.nominalCapacity, nominalRaw)
+        }
+        let designRaw = dict["DesignCapacity"] as? Int ?? self.designCapacity
+        setIfChanged(&self.designCapacity, designRaw)
+        let normalizedMaxPct = Self.normalizeMaxCapacityPercent(
+            maxCapacity: rawMaxCap,
+            nominalCapacity: nominalRaw > 0 ? nominalRaw : nil,
+            designCapacity: designRaw > 0 ? designRaw : nil
+        )
+        setIfChanged(&self.maxCapacityPercent, normalizedMaxPct)
         setIfChanged(&self.cycleCount, dict["CycleCount"] as? Int ?? self.cycleCount)
         let rawCharging = dict["IsCharging"] as? Bool ?? false
         setIfChanged(&self.isPluggedIn, dict["ExternalConnected"] as? Bool ?? false)
@@ -589,11 +675,9 @@ public class BatteryManager: ObservableObject {
             setIfChanged(&self.isBypassActive, false)
         }
 
-        if let rawTemp = dict["Temperature"] as? Double {
-            let t = rawTemp / 100.0
-            if abs(self.temperature - t) >= 0.05 { self.temperature = t }
-        } else if let rawTempInt = dict["Temperature"] as? Int {
-            let t = Double(rawTempInt) / 100.0
+        let virtualTempRaw: Double? = (dict["VirtualTemperature"] as? Double) ?? (dict["VirtualTemperature"] as? Int).map(Double.init)
+        let rawTempVal: Double? = (dict["Temperature"] as? Double) ?? (dict["Temperature"] as? Int).map(Double.init)
+        if let t = Self.parseBatteryTemperatureCelsius(virtualTemp: virtualTempRaw, rawTemperature: rawTempVal) {
             if abs(self.temperature - t) >= 0.05 { self.temperature = t }
         }
 
@@ -621,16 +705,17 @@ public class BatteryManager: ObservableObject {
         setIfChanged(&self.isCharging, nextCharging)
 
         // Parse Adapter details (only valid when plugged in)
+        let defaultAdapterLabel = PlatformArch.isIntel ? "AC Power Adapter" : "USB-C PD"
         if self.isPluggedIn {
             if let adapter = dict["AdapterDetails"] as? [String: Any], let w = adapter["Watts"] as? Int, w > 0 {
                 setIfChanged(&self.adapterWatts, w)
-                setIfChanged(&self.adapterDescription, adapter["Description"] as? String ?? "USB-C PD")
+                setIfChanged(&self.adapterDescription, adapter["Description"] as? String ?? defaultAdapterLabel)
                 setIfChanged(&self.adapterSerial, adapter["SerialString"] as? String ?? "")
             } else if let adapterList = dict["AppleRawAdapterDetails"] as? [[String: Any]],
                       let first = adapterList.first,
                       let w = first["Watts"] as? Int, w > 0 {
                 setIfChanged(&self.adapterWatts, w)
-                setIfChanged(&self.adapterDescription, first["Description"] as? String ?? "USB-C PD")
+                setIfChanged(&self.adapterDescription, first["Description"] as? String ?? defaultAdapterLabel)
                 setIfChanged(&self.adapterSerial, first["SerialString"] as? String ?? "")
             }
         } else {
@@ -743,49 +828,85 @@ public class BatteryManager: ObservableObject {
         }
     }
 
+    /// Trạng thái khóa SMC đọc trực tiếp in-process:
+    /// - `directInhibit`: công tắc cắt dòng tức thời (`CHTE=1` hoặc `CH0B=2`).
+    /// - `ceilingActive`: thanh ghi trần phần cứng (`bfF0=1/2` hoặc `BCLM<100`).
+    private struct HardwareBypassSnapshot {
+        let directInhibit: Bool
+        let ceilingActive: Bool
+        var anyLockActive: Bool { directInhibit || ceilingActive }
+    }
+
     /// Đọc trạng thái khóa sạc SMC trực tiếp in-process qua IOKit AppleSMC (`0ms`, 0 tiến trình con, 0 sudo).
     /// Trả `nil` nếu thiết bị không có khóa SMC nào (khi đó fallback sang PowerUI MCL).
-    private func readHardwareBypassInProcess() -> Bool? {
+    private func readHardwareBypassSnapshotInProcess() -> HardwareBypassSnapshot? {
         var foundKey = false
-        var bypassed = false
+        var directInhibit = false
+        var ceilingActive = false
 
         if let chte = smcClient.readKeyBytes("CHTE"), !chte.isEmpty {
             foundKey = true
-            if chte[0] == 1 { bypassed = true }
+            if chte[0] == 1 { directInhibit = true }
         }
         if let ch0b = smcClient.readKeyBytes("CH0B"), !ch0b.isEmpty {
             foundKey = true
-            if ch0b[0] == 2 { bypassed = true }
+            if ch0b[0] == 2 { directInhibit = true }
         }
         if let bff0 = smcClient.readKeyBytes("bfF0"), !bff0.isEmpty {
             foundKey = true
-            if bff0[0] == 1 || bff0[0] == 2 { bypassed = true }
+            if bff0[0] == 1 || bff0[0] == 2 { ceilingActive = true }
         }
         if let bclm = smcClient.readKeyBytes("BCLM"), !bclm.isEmpty {
             foundKey = true
-            if bclm[0] > 0 && bclm[0] < 100 { bypassed = true }
+            if bclm[0] > 0 && bclm[0] < 100 { ceilingActive = true }
         }
 
-        return foundKey ? bypassed : nil
+        return foundKey ? HardwareBypassSnapshot(directInhibit: directInhibit, ceilingActive: ceilingActive) : nil
+    }
+
+    private func readHardwareBypassInProcess() -> Bool? {
+        readHardwareBypassSnapshotInProcess()?.anyLockActive
+    }
+
+    /// Kiểm tra phần cứng máy có hỗ trợ giới hạn sạc SMC/PowerUI hay không (ẩn trên các máy Intel cũ thiếu khóa BCLM).
+    public var chargeLimitSupported: Bool {
+        NativePowerUIClient.shared.isSupported ||
+            smcClient.keyExists("CHTE") ||
+            smcClient.keyExists("CH0B") ||
+            smcClient.keyExists("bfF0") ||
+            smcClient.keyExists("BCLM")
     }
 
     public func checkSMCBypassStatus() {
-        // If protection is disabled by user, bypass is NEVER active
-        guard isProtectionEnabled else {
+        // If protection is disabled by user or unplugged, bypass is NEVER active
+        guard isProtectionEnabled && isPluggedIn else {
             setIfChanged(&self.isBypassActive, false)
             return
         }
 
+        let activelyChargingNow = isCharging || amperage > 50
+
         // 1. Đọc trực tiếp từ IOKit AppleSMC trong tiến trình (0 tiến trình con, không cần sudo!)
-        if let smcBypassed = readHardwareBypassInProcess() {
+        if let snapshot = readHardwareBypassSnapshotInProcess() {
             // Nếu đang ở/vượt ngưỡng mà dòng sạc >120mA liên tục, phần cứng đã bị reset (cắm lại MagSafe/USB-C PD)
             if currentLevel >= chargeLimit && amperage > 120 {
                 consecutiveChargeSpikes += 1
             } else {
                 consecutiveChargeSpikes = 0
             }
-            let activelyChargingPastLimit = isPluggedIn && (currentLevel >= chargeLimit) && (isCharging || consecutiveChargeSpikes >= 2)
-            setIfChanged(&self.isBypassActive, smcBypassed && isPluggedIn && !activelyChargingPastLimit)
+            if activelyChargingNow || consecutiveChargeSpikes >= 2 {
+                setIfChanged(&self.isBypassActive, false)
+                return
+            }
+            // Khởi động lại app khi pin đang nằm trong vùng đệm 78%–79% với công tắc cắt dòng CHTE/CH0B đã đóng:
+            // ghi nhận đã đạt ngưỡng để không sạc nhồi vô ích.
+            if snapshot.directInhibit && currentLevel > max(10, chargeLimit - 3) {
+                hasReachedChargeLimit = true
+            }
+            // Thanh ghi trần (bfF0/BCLM) CHỈ được xem là đang Bypass khi thực sự đã đạt ngưỡng hoặc đã khóa trước đó.
+            let isEffectiveBypass = snapshot.directInhibit ||
+                (snapshot.ceilingActive && (currentLevel >= chargeLimit || hasReachedChargeLimit))
+            setIfChanged(&self.isBypassActive, isEffectiveBypass)
             return
         }
 
@@ -793,8 +914,9 @@ public class BatteryManager: ObservableObject {
         if NativePowerUIClient.shared.isSupported && chargeLimit >= 80 {
             let enabled = NativePowerUIClient.shared.isCurrentlyEnabled()
             let limit = NativePowerUIClient.shared.currentLimit()
-            if enabled && limit <= self.chargeLimit && self.currentLevel >= self.chargeLimit && !self.isCharging {
-                setIfChanged(&self.isBypassActive, self.isPluggedIn)
+            if enabled && limit <= self.chargeLimit && self.currentLevel >= self.chargeLimit && !activelyChargingNow {
+                hasReachedChargeLimit = true
+                setIfChanged(&self.isBypassActive, true)
                 return
             }
         }
@@ -870,6 +992,7 @@ public class BatteryManager: ObservableObject {
         // 2. Normal power state
         if !isPluggedIn {
             setIfChanged(&self.isBypassActive, false)
+            hasReachedChargeLimit = false
             // Keep firmware ceiling armed even while on battery if protection is enabled,
             // so plugging in while asleep won't overshoot the limit
             if isProtectionEnabled && !isTopUpActive && NativePowerUIClient.shared.isSupported && chargeLimit >= 80 {
@@ -883,6 +1006,7 @@ public class BatteryManager: ObservableObject {
 
         // Plugged in
         if isTopUpActive {
+            hasReachedChargeLimit = false
             setChargingInhibited(false)
             if currentLevel >= 100 {
                 isTopUpActive = false
@@ -894,25 +1018,30 @@ public class BatteryManager: ObservableObject {
         }
 
         if isProtectionEnabled {
-            if currentLevel >= chargeLimit {
+            let decision = Self.evaluateChargeLimitAction(
+                currentLevel: currentLevel,
+                chargeLimit: chargeLimit,
+                hasReachedLimit: hasReachedChargeLimit
+            )
+            switch decision {
+            case .inhibit(let reached, let inHysteresis):
+                hasReachedChargeLimit = reached
                 // Chỉ gọi sudo ghi lại SMC khi khóa phần cứng chưa active hoặc đang có dòng sạc vào pin
                 let needsUrgentLock = !isBypassActive || isCharging || amperage > 120
                 setChargingInhibited(true, forceImmediate: needsUrgentLock)
-                setIfChanged(&statusMessage, tr("Nguồn AC trực tiếp (Đã khóa \(chargeLimit)% chống chai pin)", "Direct AC Power (Locked at \(chargeLimit)% to protect battery)"))
-            } else if currentLevel <= max(10, chargeLimit - 3) {
-                setChargingInhibited(false)
-                setIfChanged(&statusMessage, tr("Đang sạc bù lên \(chargeLimit)% (\(currentLevel)%)", "Recharging up to \(chargeLimit)% (\(currentLevel)%)"))
-            } else {
-                // Hysteresis band (e.g. 78% - 79% when limit is 80%)
-                if isBypassActive {
-                    setChargingInhibited(true)
-                    setIfChanged(&statusMessage, tr("Nguồn AC trực tiếp (\(currentLevel)%)", "Direct AC Power (\(currentLevel)%)"))
+                if inHysteresis {
+                    let floor = max(10, chargeLimit - 3)
+                    setIfChanged(&statusMessage, tr("Nguồn AC trực tiếp (\(currentLevel)% · sạc bù ở \(floor)%)", "Direct AC Power (\(currentLevel)% · recharges at \(floor)%)"))
                 } else {
-                    setChargingInhibited(false)
-                    setIfChanged(&statusMessage, tr("Đang sạc lên \(chargeLimit)% (\(currentLevel)%)", "Charging to \(chargeLimit)% (\(currentLevel)%)"))
+                    setIfChanged(&statusMessage, tr("Nguồn AC trực tiếp (Đã khóa \(chargeLimit)% chống chai pin)", "Direct AC Power (Locked at \(chargeLimit)% to protect battery)"))
                 }
+            case .allowCharge(let reached):
+                hasReachedChargeLimit = reached
+                setChargingInhibited(false)
+                setIfChanged(&statusMessage, tr("Đang sạc lên \(chargeLimit)% (\(currentLevel)%)", "Charging to \(chargeLimit)% (\(currentLevel)%)"))
             }
         } else {
+            hasReachedChargeLimit = false
             setChargingInhibited(false)
             setIfChanged(&statusMessage, isFullyCharged ? tr("Đã sạc đầy 100%", "Fully charged 100%") : tr("Đang sạc thường (\(currentLevel)%)", "Standard charging (\(currentLevel)%)"))
         }
@@ -928,19 +1057,19 @@ public class BatteryManager: ObservableObject {
 
         if !inhibit {
             setIfChanged(&self.isBypassActive, false)
-            // Determine whether we are recharging up to `chargeLimit` (keep ceiling armed!)
-            // vs. completely unlocking to 100% (Protection OFF, Top-Up 100%, or Calibration charging)
-            let keepCeilingArmed = isProtectionEnabled && !isTopUpActive && (calibrationState == .idle)
+            // Khi có SMC Helper và máy ĐANG THỨC sạc lên ngưỡng `chargeLimit`, tạm nhả trần PowerUI & bfF0/BCLM
+            // để tránh lệch 1–2% SoC khiến pin dừng non ở 78%–79%. Ngay khi chạm đúng `chargeLimit`,
+            // HyperMac (được bảo vệ bởi App Nap token + IOPSNotification) sẽ khóa chính xác bằng CHTE/bfF0/PowerUI;
+            // còn khi sắp ngủ `handleWillSleep` luôn tự gài lại trần `chargeLimit`.
+            let keepPowerUICeiling = !isHelperInstalled && isProtectionEnabled && !isTopUpActive && (calibrationState == .idle)
 
-            if keepCeilingArmed {
-                // Keep firmware ceiling (CHLT / PowerUI) armed at `chargeLimit` so Mac stops at `chargeLimit` even during Sleep!
+            if keepPowerUICeiling {
                 if NativePowerUIClient.shared.isSupported && chargeLimit >= 80 {
                     if stateOrLimitChanged || !NativePowerUIClient.shared.isCurrentlyEnabled() || NativePowerUIClient.shared.currentLimit() != chargeLimit {
                         _ = NativePowerUIClient.shared.setLimit(chargeLimit)
                     }
                 }
             } else {
-                // Full 100% unlock: disable native macOS PowerUI MCL
                 if NativePowerUIClient.shared.isSupported {
                     if stateOrLimitChanged || NativePowerUIClient.shared.isCurrentlyEnabled() {
                         _ = NativePowerUIClient.shared.disable()
@@ -948,15 +1077,14 @@ public class BatteryManager: ObservableObject {
                 }
             }
 
-            // Chỉ chạy sudo helper khi vừa chuyển trạng thái / vừa mở khóa hoặc khi đọc SMC thấy công tắc vẫn đang đóng
+            // Chỉ chạy sudo helper khi vừa chuyển trạng thái / vừa mở khóa hoặc khi đọc SMC thấy công tắc/trần vẫn đang cản sạc
             let hardwareStillInhibited = (readHardwareBypassInProcess() == true)
             if isHelperInstalled && (shouldWriteSMC || (hardwareStillInhibited && cooldownElapsed)) {
                 lastAppliedInhibitState = false
                 lastAppliedLimit = chargeLimit
                 lastSMCWriteDate = now
-                let targetCeiling = keepCeilingArmed ? chargeLimit : 100
                 DispatchQueue.global(qos: .utility).async {
-                    let (_, _) = shell(PrivilegedHelper.sudo("charge-on \(targetCeiling)"))
+                    let (_, _) = shell(PrivilegedHelper.sudo("charge-on 100"))
                     DispatchQueue.main.async {
                         self.setIfChanged(&self.isBypassActive, false)
                         self.refreshBatteryInfo()

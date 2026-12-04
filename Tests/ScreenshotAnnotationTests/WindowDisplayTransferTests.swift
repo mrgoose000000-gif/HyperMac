@@ -28,17 +28,20 @@ struct WindowDisplayTransferTests {
 
     @Test func halvesAndCornersFollowSelectedMode() {
         let half = CGRect(x: 0, y: 30, width: 960, height: 1080)
-        #expect(move(half, .keepSize) == CGRect(x: 1920, y: -200, width: 960, height: 1440))
+        #expect(move(half, .keepSize) == CGRect(x: 1920, y: -20, width: 960, height: 1080))
         #expect(move(half, .proportional) == CGRect(x: 1920, y: -200, width: 1720, height: 1440))
         let corner = CGRect(x: 960, y: 570, width: 960, height: 540)
         #expect(move(corner, .keepSize) == CGRect(x: 4400, y: 700, width: 960, height: 540))
         #expect(move(corner, .proportional) == CGRect(x: 3640, y: 520, width: 1720, height: 720))
     }
 
-    @Test func maximizedStaysMaximizedButLargeFloatingWindowDoesNot() {
-        for mode in WindowDisplayTransferMode.allCases {
-            #expect(move(source, mode) == wide)
-        }
+    @Test func maximizedWindowKeepsItsSizeOnLargerDisplay() {
+        let kept = move(source, .keepSize)
+        #expect(kept == CGRect(x: 2680, y: -20, width: 1920, height: 1080))
+        #expect(kept != wide)
+        #expect(move(source, .proportional) == wide)
+        #expect(WindowSnapManager.calculateCrossDisplayRect(window: kept, source: wide,
+            destination: source, mode: .keepSize) == source)
         let almostFull = CGRect(x: 48, y: 60, width: 1824, height: 1020)
         #expect(move(almostFull, .keepSize).size == almostFull.size)
         #expect(move(almostFull, .proportional) == wide)
@@ -60,17 +63,36 @@ struct WindowDisplayTransferTests {
         #expect(move(half, .keepSize, to: portrait) == CGRect(x: -1080, y: -80, width: 960, height: 1080))
         #expect(move(half, .proportional, to: portrait) == CGRect(x: -1080, y: -500, width: 540, height: 1920))
         let back = WindowSnapManager.calculateCrossDisplayRect(window: portrait, source: portrait, destination: source, mode: .keepSize)
-        #expect(back == source)
+        #expect(back == CGRect(x: 420, y: 30, width: 1080, height: 1080))
     }
 
-    @Test func negativeScreenOriginsAndSmallEdgeGapsArePreserved() {
+    @Test func negativeScreenOriginsAndEdgeContactsNeverEnlargeWindows() {
         let window = CGRect(x: 2, y: 32, width: 1916, height: 1076)
-        #expect(move(window, .keepSize) == CGRect(x: 1922, y: -198, width: 3436, height: 1436))
+        #expect(move(window, .keepSize) == CGRect(x: 2682, y: -18, width: 1916, height: 1076))
         let dest = CGRect(x: -1600, y: -1000, width: 1600, height: 900)
         let floating = CGRect(x: 200, y: 200, width: 700, height: 500)
         let result = move(floating, .keepSize, to: dest)
         #expect(result.size == floating.size)
         #expect(dest.contains(result))
+    }
+
+    @Test func keepSizeOnlyShrinksAxesThatDoNotFit() {
+        let windows = [source,
+            CGRect(x: 0, y: 30, width: 960, height: 1080),
+            CGRect(x: 0, y: 30, width: 1920, height: 540),
+            CGRect(x: 960, y: 570, width: 960, height: 540),
+            CGRect(x: -20, y: 10, width: 1960, height: 1120)]
+        let destinations = [wide,
+            CGRect(x: -1600, y: 100, width: 1600, height: 900),
+            CGRect(x: -1080, y: -1920, width: 1080, height: 1920)]
+        for window in windows {
+            for destination in destinations {
+                let result = move(window, .keepSize, to: destination)
+                #expect(result.width == min(window.width, destination.width))
+                #expect(result.height == min(window.height, destination.height))
+                #expect(destination.contains(result))
+            }
+        }
     }
 
     @Test func invalidScreenGeometryLeavesWindowUnchanged() {

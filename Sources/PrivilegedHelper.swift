@@ -11,6 +11,8 @@ enum PrivilegedHelper {
 
     /// v3: đặt helper trong `/Library/PrivilegedHelperTools`, sudoers giới hạn đúng user cài, kiểm tra tham số đầu vào.
     static let requiredVersion = 3
+    /// v5 supports both Apple Silicon float32 fan targets and Intel fpe2 / F*Mn minimum-clamp rollback.
+    static let requiredFanVersion = 5
 
     /// Lệnh `sudo` gọi helper theo đường dẫn tuyệt đối (không phụ thuộc `$PATH`).
     static func sudo(_ arguments: String) -> String {

@@ -25,28 +25,25 @@ done
 
 if [ "$BUILD_UNIVERSAL" = "true" ]; then
     echo "🔨 Building HyperMac (Release - Universal 2: arm64 + x86_64)..."
-    mkdir -p .build/bin_arm64 .build/bin_x86_64 .build/release
-    echo "  -> Compiling arm64 (Apple Silicon)..."
-    swift build -c release --triple arm64-apple-macosx >/dev/null 2>&1 || swift build -c release
-    if [ -f ".build/out/Products/Release/HyperMac" ]; then
-        cp .build/out/Products/Release/HyperMac .build/bin_arm64/HyperMac
-    elif [ -f ".build/release/HyperMac" ]; then
-        cp .build/release/HyperMac .build/bin_arm64/HyperMac
-    fi
+    BUILD_ROOT=".build/universal"
+    mkdir -p "$BUILD_ROOT/slices"
+    rm -f "$BUILD_ROOT/slices/HyperMac.arm64" "$BUILD_ROOT/slices/HyperMac.x86_64" "$BUILD_ROOT/HyperMac"
 
-    echo "  -> Compiling x86_64 (Intel)..."
-    swift build -c release --triple x86_64-apple-macosx >/dev/null 2>&1 || true
-    if [ -f ".build/out/Products/Release/HyperMac" ]; then
-        cp .build/out/Products/Release/HyperMac .build/bin_x86_64/HyperMac
-    fi
+    for ARCH in arm64 x86_64; do
+        echo "  -> Compiling $ARCH..."
+        swift build -c release -debug-info-format none --scratch-path "$BUILD_ROOT/$ARCH" --triple "${ARCH}-apple-macosx"
+        BIN_DIR=$(swift build -c release -debug-info-format none --scratch-path "$BUILD_ROOT/$ARCH" --triple "${ARCH}-apple-macosx" --show-bin-path)
+        lipo "$BIN_DIR/HyperMac" -verify_arch "$ARCH"
+        cp "$BIN_DIR/HyperMac" "$BUILD_ROOT/slices/HyperMac.$ARCH"
+    done
 
-    BINARY=".build/release/HyperMac"
-    if [ -f ".build/bin_arm64/HyperMac" ] && [ -f ".build/bin_x86_64/HyperMac" ]; then
-        echo "  -> Merging with lipo (Universal 2)..."
-        lipo -create .build/bin_arm64/HyperMac .build/bin_x86_64/HyperMac -output "$BINARY"
-    elif [ -f ".build/bin_arm64/HyperMac" ]; then
-        cp .build/bin_arm64/HyperMac "$BINARY"
-    fi
+    BINARY="$BUILD_ROOT/HyperMac"
+    echo "  -> Merging with lipo (Universal 2)..."
+    lipo -create "$BUILD_ROOT/slices/HyperMac.arm64" "$BUILD_ROOT/slices/HyperMac.x86_64" -output "$BINARY"
+    for ARCH in arm64 x86_64; do
+        lipo "$BINARY" -verify_arch "$ARCH"
+        lipo Resources/smc -verify_arch "$ARCH"
+    done
 else
     echo "⚡ Building HyperMac (Tốc độ cao - Chip M: M1/M2/M3/M4)..."
     swift build -c release
@@ -57,6 +54,8 @@ if [ ! -f "$BINARY" ]; then
     echo "❌ Build failed – binary not found."
     exit 1
 fi
+echo "🧹 Stripping non-global symbols..."
+strip -x "$BINARY" 2>/dev/null || true
 echo "✅ Build succeeded: $(file "$BINARY")"
 
 # ── Step 2: Create .app bundle ──
@@ -101,9 +100,9 @@ cat > "${CONTENTS}/Info.plist" << 'PLIST'
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleVersion</key>
-    <string>1.9.8</string>
+    <string>2.0.1</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.9.8</string>
+    <string>2.0.1</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>LSMinimumSystemVersion</key>
@@ -113,13 +112,15 @@ cat > "${CONTENTS}/Info.plist" << 'PLIST'
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSHumanReadableCopyright</key>
-    <string>Copyright © 2026 Nguyễn Khắc Đại. Licensed under GNU GPLv3.</string>
+    <string>Copyright © 2026 Nguyễn Khắc Đại. All rights reserved.</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>HyperMac sử dụng Bluetooth để tự động ngắt kết nối khi gập nắp máy (Sleep Guard), giúp chống tụt pin và chống nóng máy khi ngủ.</string>
     <key>NSBluetoothPeripheralUsageDescription</key>
     <string>HyperMac quản lý nguồn Bluetooth khi máy Mac vào chế độ ngủ để tiết kiệm pin.</string>
     <key>NSScreenCaptureUsageDescription</key>
     <string>HyperMac cần quyền ghi màn hình để hiển thị ảnh xem trước các cửa sổ trong trình chuyển đổi Alt+Tab.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>HyperMac cần quyền ghi âm thanh hệ thống để điều chỉnh âm lượng và tắt tiếng riêng cho từng ứng dụng.</string>
     <key>NSAppleEventsUsageDescription</key>
     <string>HyperMac sử dụng AppleEvents để điều khiển các ứng dụng và màn hình.</string>
 </dict>

@@ -143,6 +143,30 @@ public enum ClipboardHUDShortcut: String, CaseIterable, Codable, Sendable {
 public class ClipboardManager: ObservableObject {
     public static let shared = ClipboardManager()
 
+    /// Safety caps to prevent huge single copies (e.g., 20 MB log/Word doc) from bloating RAM or clipboard_vault.bin.
+    nonisolated public static let maxStoredPlainTextBytes: Int = 256 * 1024
+    nonisolated public static let maxStoredRTFBytes: Int = 512 * 1024
+    nonisolated public static let maxStoredTitleChars: Int = 200
+
+    nonisolated public static func boundedPlainText(_ text: String, maxUTF8Bytes: Int = maxStoredPlainTextBytes) -> (text: String, wasTruncated: Bool) {
+        guard text.utf8.count > maxUTF8Bytes else { return (text, false) }
+        var byteCount = 0
+        var endIdx = text.startIndex
+        while endIdx < text.endIndex {
+            let nextIdx = text.index(after: endIdx)
+            let charBytes = text[endIdx..<nextIdx].utf8.count
+            if byteCount + charBytes > maxUTF8Bytes { break }
+            byteCount += charBytes
+            endIdx = nextIdx
+        }
+        return (String(text[..<endIdx]), true)
+    }
+
+    nonisolated public static func boundedRTFData(_ data: Data?, maxBytes: Int = maxStoredRTFBytes) -> Data? {
+        guard let data, data.count <= maxBytes else { return nil }
+        return data
+    }
+
     // Published State
     @Published public var items: [ClipItem] = []
     @Published public var isMonitoringEnabled: Bool = true {
@@ -201,17 +225,18 @@ public class ClipboardManager: ObservableObject {
     private let imageProcessingQueue = DispatchQueue(label: "com.opensource.hypermac.clipboard.image", qos: .utility)
     private var previousApp: NSRunningApplication?
     private var hudPanel: NSPanel?
-    private let storageURL: URL
+    private var hudWindowDelegate: ClipboardHUDWindowDelegate?
+    private var globalClickMonitor: Any?
+    private var localClickMonitor: Any?
+    private let vault: ClipboardCryptoVault
     public let imagesDirURL: URL
 
     private init() {
         // Resolve storage paths: ~/Library/Application Support/HyperMac/
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         let hypermacDir = appSupport.appendingPathComponent("HyperMac", isDirectory: true)
-        try? FileManager.default.createDirectory(at: hypermacDir, withIntermediateDirectories: true)
-        self.storageURL = hypermacDir.appendingPathComponent("clipboard.json")
-        self.imagesDirURL = hypermacDir.appendingPathComponent("ClipboardImages", isDirectory: true)
-        try? FileManager.default.createDirectory(at: self.imagesDirURL, withIntermediateDirectories: true)
+        self.vault = ClipboardCryptoVault(baseDirectory: hypermacDir)
+        self.imagesDirURL = self.vault.imagesDirectory
 
         // Load Settings
         if UserDefaults.standard.object(forKey: "clipboard_monitoring_enabled") != nil {
@@ -310,6 +335,17 @@ public class ClipboardManager: ObservableObject {
         }
     }
 
+    func copySensitiveText(_ text: String) -> Bool {
+        let item = NSPasteboardItem()
+        item.setString(text, forType: .string)
+        item.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        let copied = pasteboard.writeObjects([item])
+        lastChangeCount = pasteboard.changeCount
+        return copied
+    }
+
     private func checkPasteboard() {
         guard isMonitoringEnabled else { return }
 
@@ -379,17 +415,17 @@ public class ClipboardManager: ObservableObject {
             let size = image.size
             if size.width > 2 && size.height > 2 {
                 let clipID = UUID()
-                let fileName = "\(clipID.uuidString).png"
-                let fileURL = self.imagesDirURL.appendingPathComponent(fileName)
+                let fileName = "\(clipID.uuidString).enc"
                 let title = "Ảnh (\(Int(size.width)) × \(Int(size.height))px)"
-                let detail = "Định dạng ảnh clipboard"
+                let detail = "Định dạng ảnh clipboard (AES-256)"
                 let capturedResetGen = self.historyResetGeneration
 
-                // Trên main chỉ lấy dữ liệu thô từ pasteboard (nhanh); đổi PNG, ghi đĩa và tạo thumbnail 800px
-                // (có thể mất hàng trăm ms với ảnh chụp 5K) chuyển sang luồng nền để không làm khựng UI.
+                // Trên main chỉ lấy dữ liệu thô từ pasteboard (nhanh); đổi PNG, mã hóa AES-256-GCM và tạo thumbnail 800px
+                // chuyển sang luồng nền để không làm khựng UI.
                 let rawPNG = pb.data(forType: .png)
                 let rawTIFF = rawPNG == nil ? (pb.data(forType: .tiff) ?? image.tiffRepresentation) : nil
                 let queue = self.imageProcessingQueue
+                let vault = self.vault
 
                 queue.async { [weak self] in
                     var originalData = rawPNG
@@ -400,8 +436,14 @@ public class ClipboardManager: ObservableObject {
                         originalData = rawTIFF
                     }
 
+                    var savedEncrypted = false
                     if let origData = originalData {
-                        try? origData.write(to: fileURL, options: .atomic)
+                        do {
+                            try vault.saveImageSync(origData, fileName: fileName)
+                            savedEncrypted = true
+                        } catch {
+                            appLog("⚠️ ClipboardCryptoVault save image failed: \(error)")
+                        }
                     }
 
                     // Thumbnail tối đa 800 px (400 pt Retina) qua ImageIO (an toàn ngoài main thread).
@@ -409,11 +451,11 @@ public class ClipboardManager: ObservableObject {
 
                     Task { @MainActor [weak self] in
                         guard let self else {
-                            queue.async { try? FileManager.default.removeItem(at: fileURL) }
+                            if savedEncrypted { vault.deleteImage(fileName: fileName) }
                             return
                         }
                         guard self.isMonitoringEnabled, self.historyResetGeneration == capturedResetGen else {
-                            queue.async { try? FileManager.default.removeItem(at: fileURL) }
+                            if savedEncrypted { vault.deleteImage(fileName: fileName) }
                             return
                         }
                         self.appendClip(ClipItem(
@@ -422,7 +464,7 @@ public class ClipboardManager: ObservableObject {
                             title: title,
                             detail: detail,
                             imageData: thumbData,
-                            imageFileName: fileName,
+                            imageFileName: savedEncrypted ? fileName : nil,
                             sourceAppName: appName,
                             sourceBundleID: bundleID,
                             timestamp: Date(),
@@ -475,21 +517,28 @@ public class ClipboardManager: ObservableObject {
         }
 
         // E. Plain & Rich Text
-        if let string = pb.string(forType: .string), !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let lines = string.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            let title = lines.first ?? "Văn bản"
-            let charCount = string.count
+        if let rawString = pb.string(forType: .string), !rawString.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let (storedText, wasTruncated) = Self.boundedPlainText(rawString)
+            let lines = storedText.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            let rawTitle = lines.first ?? "Văn bản"
+            let title = rawTitle.count > Self.maxStoredTitleChars
+                ? String(rawTitle.prefix(Self.maxStoredTitleChars)) + "…"
+                : rawTitle
+            let charCount = rawString.count
             let lineCount = lines.count
-            let detail = lineCount > 1 ? "\(lineCount) dòng • \(charCount) ký tự" : "\(charCount) ký tự"
+            var detail = lineCount > 1 ? "\(lineCount) dòng • \(charCount) ký tự" : "\(charCount) ký tự"
+            if wasTruncated {
+                detail += " • " + tr("rút gọn 256 KB", "trimmed 256 KB")
+            }
 
-            let rtfData = pb.data(forType: .rtf)
+            let rtfData = wasTruncated ? nil : Self.boundedRTFData(pb.data(forType: .rtf))
 
             appendClip(ClipItem(
                 id: UUID(),
                 type: rtfData != nil ? .rtf : .text,
                 title: title,
                 detail: detail,
-                plainText: string,
+                plainText: storedText,
                 rtfData: rtfData,
                 sourceAppName: appName,
                 sourceBundleID: bundleID,
@@ -799,6 +848,30 @@ public class ClipboardManager: ObservableObject {
             pb.setString(text, forType: .string)
         }
         if item.type == .image {
+            let fileName = item.imageFileName
+            let fallbackThumb = item.imageData
+            if let fileName, fileName.hasSuffix(".enc") {
+                // Giải mã bất đồng bộ ngoài Main Thread để không bao giờ khựng UI khi dán ảnh 5K!
+                let targetApp = previousApp ?? NSWorkspace.shared.runningApplications.first(where: { $0.isActive && $0.bundleIdentifier != Bundle.main.bundleIdentifier })
+                hideHUD()
+                vault.loadImageAsync(fileName: fileName) { [weak self] decryptedData in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        let pb = NSPasteboard.general
+                        pb.clearContents()
+                        if let raw = decryptedData, let img = NSImage(data: raw) {
+                            pb.setData(raw, forType: .png)
+                            pb.writeObjects([img])
+                        } else if let thumb = fallbackThumb, let img = NSImage(data: thumb) {
+                            pb.writeObjects([img])
+                        }
+                        self.suppressChangeCount = pb.changeCount
+                        self.lastChangeCount = pb.changeCount
+                        self.reactivateAndSendCmdV(targetApp)
+                    }
+                }
+                return
+            }
             var fullImage: NSImage?
             if let fileName = item.imageFileName {
                 let fileURL = imagesDirURL.appendingPathComponent(fileName)
@@ -827,9 +900,12 @@ public class ClipboardManager: ObservableObject {
         // 2. Hide HUD panel
         hideHUD()
 
-        // 3. Re-activate target previous application
+        // 3. Re-activate target previous application & synthesize Command + V
         let appToActivate = previousApp ?? NSWorkspace.shared.runningApplications.first(where: { $0.isActive && $0.bundleIdentifier != Bundle.main.bundleIdentifier })
+        reactivateAndSendCmdV(appToActivate)
+    }
 
+    private func reactivateAndSendCmdV(_ appToActivate: NSRunningApplication?) {
         if let app = appToActivate {
             if #available(macOS 14.0, *) {
                 app.activate()
@@ -838,10 +914,8 @@ public class ClipboardManager: ObservableObject {
             }
         }
 
-        // 4. Synthesize Command + V keystroke
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
             let src = CGEventSource(stateID: .combinedSessionState)
-            // Virtual key 9 = 'V'
             if let down = CGEvent(keyboardEventSource: src, virtualKey: 9, keyDown: true) {
                 down.flags = .maskCommand
                 down.post(tap: .cghidEventTap)
@@ -871,14 +945,31 @@ public class ClipboardManager: ObservableObject {
         if let fileName = item.imageFileName {
             deleteFileNamed(fileName)
         }
+        deleteFileNamed("\(item.id.uuidString).enc")
         deleteFileNamed("\(item.id.uuidString).png")
     }
 
     private func deleteFileNamed(_ fileName: String) {
-        let fileURL = imagesDirURL.appendingPathComponent(fileName)
-        if FileManager.default.fileExists(atPath: fileURL.path) {
-            try? FileManager.default.removeItem(at: fileURL)
+        vault.deleteImage(fileName: fileName)
+    }
+
+    /// Tạm dừng hoặc khôi phục theo dõi Clipboard khi khóa/mở khóa bản quyền (không bao giờ xóa dữ liệu).
+    public func setLicenseLocked(_ locked: Bool) {
+        if locked {
+            hideHUD()
+            stopMonitoring()
+            gIsClipboardEnabled = false
+        } else if isMonitoringEnabled {
+            gIsClipboardEnabled = true
+            startMonitoring()
         }
+    }
+
+    /// Đợi toàn bộ ảnh và lịch sử mã hóa ghi xong xuống đĩa khi thoát app bình thường.
+    public func flushPendingWritesSync() {
+        imageProcessingQueue.sync {}
+        try? vault.saveIndexSync(self.items)
+        vault.flushSync()
     }
 
     // MARK: - Floating HUD Window Management
@@ -917,7 +1008,7 @@ public class ClipboardManager: ObservableObject {
             let mouseLoc = NSEvent.mouseLocation
             let screen = NSScreen.screens.first(where: { NSPointInRect(mouseLoc, $0.frame) }) ?? NSScreen.main ?? NSScreen.screens[0]
 
-            let panelWidth: CGFloat = 430
+            let panelWidth: CGFloat = 460
             let panelHeight: CGFloat = 520
 
             // Center horizontally on screen, slightly above center vertically
@@ -927,100 +1018,98 @@ public class ClipboardManager: ObservableObject {
             panel.setFrame(NSRect(x: x, y: y, width: panelWidth, height: panelHeight), display: true)
             panel.makeKeyAndOrderFront(nil)
             NSApplication.shared.activate(ignoringOtherApps: true)
+            installOutsideClickMonitors()
         }
     }
 
     public func hideHUD() {
+        removeOutsideClickMonitors()
         guard isHUDVisible else { return }
         self.isHUDVisible = false
         gIsClipboardHUDVisible = false
+        self.pendingClearAllConfirm = false
         hudPanel?.orderOut(nil)
     }
 
+    private func installOutsideClickMonitors() {
+        removeOutsideClickMonitors()
+        globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.isHUDVisible, let panel = self.hudPanel else { return }
+                if !panel.frame.contains(NSEvent.mouseLocation) {
+                    self.hideHUD()
+                }
+            }
+        }
+        localClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            if let self, self.isHUDVisible, let panel = self.hudPanel, event.window !== panel {
+                self.hideHUD()
+            }
+            return event
+        }
+    }
+
+    private func removeOutsideClickMonitors() {
+        if let m = globalClickMonitor {
+            NSEvent.removeMonitor(m)
+            globalClickMonitor = nil
+        }
+        if let m = localClickMonitor {
+            NSEvent.removeMonitor(m)
+            localClickMonitor = nil
+        }
+    }
+
     private func createHUDPanel() {
-        let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 430, height: 520),
-            styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView],
-            backing: .buffered,
-            defer: false
+        // Borderless key-capable panel eliminates the transparent macOS titlebar strip at the top
+        // while preserving search field typing, Vietnamese IME, and background dragging.
+        let panel = ClipboardHUDPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 460, height: 520)
         )
-        panel.isFloatingPanel = true
-        panel.level = .floating
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        panel.titleVisibility = .hidden
-        panel.titlebarAppearsTransparent = true
-        panel.isMovableByWindowBackground = true
-        panel.backgroundColor = .clear
-        panel.hasShadow = true
-        panel.isOpaque = false
+        let delegate = ClipboardHUDWindowDelegate { [weak self] in
+            self?.hideHUD()
+        }
+        panel.delegate = delegate
+        self.hudWindowDelegate = delegate
 
         let hosting = NSHostingView(rootView: ClipboardOverlayView(manager: self))
         panel.contentView = hosting
         self.hudPanel = panel
     }
 
-    // MARK: - Disk Persistence
+    // MARK: - Encrypted Disk Persistence (AES-256-GCM + Hardware-Wrapped Key)
 
     private func saveItemsToDisk() {
-        let itemsToSave = self.items
-        let url = self.storageURL
-        DispatchQueue.global(qos: .utility).async {
-            do {
-                let data = try JSONEncoder().encode(itemsToSave)
-                try data.write(to: url, options: .atomic)
-            } catch {
-                appLog("Failed to save clipboard items: \(error.localizedDescription)")
-            }
-        }
+        vault.saveIndexAsync(self.items)
     }
 
     private func loadItemsFromDisk() {
-        guard FileManager.default.fileExists(atPath: storageURL.path) else { return }
         do {
-            let data = try Data(contentsOf: storageURL)
-            var loaded = try JSONDecoder().decode([ClipItem].self, from: data)
-
-            // Migrate legacy image items to disk storage
-            var modified = false
-            for i in 0..<loaded.count {
-                if loaded[i].type == .image {
-                    let fileName = loaded[i].imageFileName ?? "\(loaded[i].id.uuidString).png"
-                    let fileURL = self.imagesDirURL.appendingPathComponent(fileName)
-
-                    if !FileManager.default.fileExists(atPath: fileURL.path), let imgData = loaded[i].imageData {
-                        try? imgData.write(to: fileURL, options: .atomic)
-                    }
-                    if loaded[i].imageFileName == nil {
-                        loaded[i].imageFileName = fileName
-                        modified = true
-                    }
-                }
-            }
+            let loaded = try vault.loadIndexSync()
             self.items = loaded
-            if modified {
-                saveItemsToDisk()
-            }
             cleanupOrphanImages(validItems: loaded)
+        } catch ClipboardVaultError.keyUnavailable {
+            // One-time seamless transition from pre-release Login Keychain vault -> hardware-wrapped key:
+            // quarantine the unreadable legacy blob so new clips encrypt cleanly without Keychain popups.
+            let fm = FileManager.default
+            let backupURL = vault.vaultIndexURL.deletingPathExtension().appendingPathExtension("bin.legacy-bak")
+            try? fm.removeItem(at: backupURL)
+            try? fm.moveItem(at: vault.vaultIndexURL, to: backupURL)
+            self.items = []
+            appLog("ℹ️ Migrated away from legacy Keychain-locked clipboard vault (backed up to \(backupURL.lastPathComponent)).")
         } catch {
-            appLog("Failed to load clipboard items: \(error.localizedDescription)")
+            appLog("⚠️ Failed to load encrypted clipboard vault: \(error)")
         }
     }
 
     private func cleanupOrphanImages(validItems: [ClipItem]) {
-        DispatchQueue.global(qos: .utility).async {
-            guard let files = try? FileManager.default.contentsOfDirectory(atPath: self.imagesDirURL.path) else { return }
-            var validFileNames = Set<String>()
-            for item in validItems where item.type == .image {
-                if let f = item.imageFileName { validFileNames.insert(f) }
-                validFileNames.insert("\(item.id.uuidString).png")
-            }
-            for file in files {
-                if !validFileNames.contains(file) && (file.hasSuffix(".png") || file.hasSuffix(".jpg") || file.hasSuffix(".tiff")) {
-                    let fileURL = self.imagesDirURL.appendingPathComponent(file)
-                    try? FileManager.default.removeItem(at: fileURL)
-                }
-            }
+        var validFileNames = Set<String>()
+        for item in validItems where item.type == .image {
+            if let f = item.imageFileName { validFileNames.insert(f) }
+            validFileNames.insert("\(item.id.uuidString).enc")
+            validFileNames.insert("\(item.id.uuidString).png")
         }
+        vault.cleanupOrphans(validFileNames: validFileNames)
     }
 
     // Helper: Parse Hex Color
@@ -1056,5 +1145,38 @@ extension ClipboardManager {
         guard let dest = CGImageDestinationCreateWithData(output, "public.png" as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(dest, thumb, nil)
         return CGImageDestinationFinalize(dest) ? output as Data : nil
+    }
+}
+
+// MARK: - Borderless Key-Capable Clipboard HUD Panel & Delegate
+
+private final class ClipboardHUDPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    init(contentRect: NSRect) {
+        super.init(
+            contentRect: contentRect,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        isFloatingPanel = true
+        level = .floating
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        isMovableByWindowBackground = true
+        backgroundColor = .clear
+        hasShadow = true
+        isOpaque = false
+        hidesOnDeactivate = false
+    }
+}
+
+@MainActor
+private final class ClipboardHUDWindowDelegate: NSObject, NSWindowDelegate {
+    let onDismiss: () -> Void
+    init(onDismiss: @escaping () -> Void) { self.onDismiss = onDismiss }
+    func windowDidResignKey(_ notification: Notification) {
+        onDismiss()
     }
 }

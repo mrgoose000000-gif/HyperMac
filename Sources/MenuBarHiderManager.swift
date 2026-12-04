@@ -103,6 +103,16 @@ public final class MenuBarHiderManager: NSObject, ObservableObject, NSPopoverDel
         statusItem = nil
     }
 
+    public func setLicenseLocked(_ locked: Bool) {
+        if locked {
+            gIsMenuBarHiderEnabled = false
+            removeStatusItem()
+        } else if isEnabled {
+            gIsMenuBarHiderEnabled = true
+            setupStatusItem()
+        }
+    }
+
     @objc private func toggleAction() { toggle() }
 
     public func toggle(refreshItems: Bool = true) {

@@ -148,40 +148,65 @@ public struct PermissionsCardView: View {
                         }
                     )
 
-                    // 3. SMC Helper (Khóa sạc 80% & Quạt) - Phần cứng
-                    let helperVer = BatteryManager.shared.helperVersion
-                    let helperActionTitle = (helperVer > 0 && helperVer < PrivilegedHelper.requiredVersion)
-                        ? tr("Cập nhật v\(PrivilegedHelper.requiredVersion)", "Update to v\(PrivilegedHelper.requiredVersion)")
-                        : tr("Cài đặt Helper", "Install Helper")
+                    // 3. SMC Helper (chỉ hiện nếu máy hỗ trợ khóa sạc pin hoặc có quạt)
+                    if permissionsManager.needsSMCHelper {
+                        let helperVer = BatteryManager.shared.helperVersion
+                        let helperActionTitle = (helperVer > 0 && helperVer < PrivilegedHelper.requiredVersion)
+                            ? tr("Cập nhật v\(PrivilegedHelper.requiredVersion)", "Update to v\(PrivilegedHelper.requiredVersion)")
+                            : tr("Cài đặt Helper", "Install Helper")
+                        let hasBatteryLock = BatteryManager.shared.hasBattery && BatteryManager.shared.chargeLimitSupported
+                        let hasFans = FanManager.shared.fanCount > 0
+                        let smcTitle: String = {
+                            if hasBatteryLock && hasFans {
+                                return tr("3. Quản lý nguồn SMC & Quạt (Khóa sạc 80%)", "3. Power & Fan SMC Control (80% Lock)")
+                            } else if hasBatteryLock {
+                                return tr("3. Quản lý nguồn SMC (Khóa sạc 80%)", "3. Power SMC Control (80% Lock)")
+                            } else {
+                                return tr("3. Điều khiển Quạt tản nhiệt (SMC)", "3. Thermal Fan Control (SMC)")
+                            }
+                        }()
+                        let smcReason: String = {
+                            if hasBatteryLock && hasFans {
+                                return tr("Giao tiếp trực tiếp với chip SMC để ngắt dòng sạc ở 80% (chạy điện trực tiếp AC) và điều khiển quạt tản nhiệt. Yêu cầu nhập Touch ID / mật khẩu máy 1 lần.", "Direct SMC hardware access to bypass charging at 80% and adjust fan speeds. Requires 1-time admin password / Touch ID.")
+                            } else if hasBatteryLock {
+                                return tr("Giao tiếp trực tiếp với chip SMC để ngắt dòng sạc ở 80% (chạy điện trực tiếp AC, chống chai pin). Yêu cầu nhập Touch ID / mật khẩu máy 1 lần.", "Direct SMC hardware access to bypass charging at 80% and run on AC power. Requires 1-time admin password / Touch ID.")
+                            } else {
+                                return tr("Giao tiếp trực tiếp với chip SMC để điều khiển tốc độ quạt tản nhiệt và đường cong quạt. Yêu cầu nhập Touch ID / mật khẩu máy 1 lần.", "Direct SMC hardware access to adjust cooling fan speed and custom fan curves. Requires 1-time admin password / Touch ID.")
+                            }
+                        }()
 
-                    permissionRow(
-                        title: tr("3. Quản lý nguồn SMC & Quạt (Khóa sạc 80%)", "3. Power & Fan SMC Control (80% Lock)"),
-                        tag: tr("PHẦN CỨNG", "HARDWARE"),
-                        tagColor: .secondary,
-                        icon: "bolt.batteryblock.fill",
-                        iconColor: .secondary,
-                        isGranted: permissionsManager.hasSMCHelper,
-                        reason: tr("Giao tiếp trực tiếp với chip SMC để ngắt dòng sạc ở 80% (chạy điện trực tiếp AC) và điều khiển quạt tản nhiệt. Yêu cầu nhập Touch ID / mật khẩu máy 1 lần.", "Direct SMC hardware access to bypass charging at 80% and adjust fan speeds. Requires 1-time admin password / Touch ID."),
-                        actionTitle: helperActionTitle,
-                        action: {
-                            permissionsManager.installSMCHelper()
-                        }
-                    )
+                        permissionRow(
+                            title: smcTitle,
+                            tag: tr("PHẦN CỨNG", "HARDWARE"),
+                            tagColor: .secondary,
+                            icon: hasBatteryLock ? "bolt.batteryblock.fill" : "fanblades.fill",
+                            iconColor: .secondary,
+                            isGranted: permissionsManager.hasSMCHelper,
+                            reason: smcReason,
+                            actionTitle: helperActionTitle,
+                            action: {
+                                permissionsManager.installSMCHelper()
+                            }
+                        )
+                    }
 
-                    // 4. Bluetooth (Sleep Guard) - Tiết kiệm pin
-                    permissionRow(
-                        title: tr("4. Quyền Bluetooth (Sleep Guard)", "4. Bluetooth (Sleep Guard)"),
-                        tag: tr("TIẾT KIỆM PIN", "BATTERY SAVER"),
-                        tagColor: .secondary,
-                        icon: "wave.3.forward.circle.fill",
-                        iconColor: .secondary,
-                        isGranted: permissionsManager.hasBluetooth,
-                        reason: tr("Tự động ngắt kết nối Bluetooth khi gập màn hình máy Mac để chống tụt pin qua đêm (0% hao hụt pin).", "Automatically turns off Bluetooth when lid is closed to eliminate overnight battery drain (0% loss)."),
-                        actionTitle: tr("Mở Cài đặt", "Open Settings"),
-                        action: {
-                            permissionsManager.openBluetoothSettings()
-                        }
-                    )
+                    // 4. Bluetooth (Sleep Guard) - Chỉ hiện trên MacBook có pin
+                    if BatteryManager.shared.hasBattery {
+                        let btStep = permissionsManager.needsSMCHelper ? 4 : 3
+                        permissionRow(
+                            title: tr("\(btStep). Quyền Bluetooth (Sleep Guard)", "\(btStep). Bluetooth (Sleep Guard)"),
+                            tag: tr("TIẾT KIỆM PIN", "BATTERY SAVER"),
+                            tagColor: .secondary,
+                            icon: "wave.3.forward.circle.fill",
+                            iconColor: .secondary,
+                            isGranted: permissionsManager.hasBluetooth,
+                            reason: tr("Tự động ngắt kết nối Bluetooth khi gập màn hình máy Mac để chống tụt pin qua đêm (0% hao hụt pin).", "Automatically turns off Bluetooth when lid is closed to eliminate overnight battery drain (0% loss)."),
+                            actionTitle: tr("Mở Cài đặt", "Open Settings"),
+                            action: {
+                                permissionsManager.openBluetoothSettings()
+                            }
+                        )
+                    }
                 }
                 .padding(.horizontal, 9)
                 .padding(.bottom, 9)

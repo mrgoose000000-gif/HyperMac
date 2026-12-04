@@ -33,11 +33,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         // Menu bar only app (no Dock icon)
         NSApp.setActivationPolicy(.accessory)
 
-        // UI preview window (chỉ dùng khi kiểm thử giao diện, không ảnh hưởng người dùng)
+        #if DEBUG
+        // UI preview window (chỉ tồn tại trong bản DEBUG, tuyệt đối không biên dịch vào bản Release)
         if ProcessInfo.processInfo.environment["HYPERMAC_PREVIEW"] == "1" {
             showPreviewWindow()
             return
         }
+        #endif
 
         // Initialize Popover
         let pop = NSPopover()
@@ -83,20 +85,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         _ = SystemMonitorManager.shared
         _ = ScreenshotManager.shared
         _ = MenuBarHiderManager.shared
-        _ = ActivationManager.shared
-
-        // Tự động mở bảng kích hoạt nếu đây là lần đầu người dùng khởi động ứng dụng
-        if !ActivationManager.shared.isActivated {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
-                guard let self = self, let button = self.statusItem?.button else { return }
-                if !self.popover.isShown {
-                    self.popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-                    self.popover.contentViewController?.view.window?.makeKey()
-                    NSApp.activate(ignoringOtherApps: true)
-                }
-            }
-        }
-
         // Register for display reconfiguration
         CGDisplayRegisterReconfigurationCallback(displayReconfigCallback, nil)
 
@@ -113,6 +101,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        AppAudioMixerManager.shared.teardownAllTapsSync()
+        ClipboardManager.shared.flushPendingWritesSync()
         MenuBarHiderManager.shared.removeStatusItem()
         VirtualDisplayManager.shared.destroyVirtualDisplay()
         FanManager.shared.restoreSystemSync()
@@ -154,14 +144,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
         if ProcessInfo.processInfo.environment["HYPERMAC_PREVIEW_EXPAND_PERMS"] == "1" {
             PermissionsManager.shared.isExpanded = true
-        }
-
-        if ProcessInfo.processInfo.environment["HYPERMAC_PREVIEW_DONATE"] == "1" {
-            UpdateManager.shared.showDonateModal = true
-        }
-
-        if ProcessInfo.processInfo.environment["HYPERMAC_PREVIEW_ACTIVATION"] == "1" {
-            ActivationManager.shared.isActivated = false
         }
 
         if ProcessInfo.processInfo.environment["HYPERMAC_PREVIEW_THERMAL"] == "1" {
@@ -213,20 +195,46 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    private var lastMenuBarLayoutSignature: String = ""
+
     private func refreshMenuBarStatusItem() {
         guard let button = statusItem?.button else { return }
         var parts: [String] = []
+        var templateParts: [String] = []
+
         if let tempText = ThermalManager.shared.menuBarDisplayText {
             parts.append(tempText)
+            templateParts.append("99°C")
         }
         if let statsText = SystemMonitorManager.shared.formattedMenuBarSummary() {
             parts.append(statsText)
+            if SystemMonitorManager.shared.showCPURAMMenuBar {
+                templateParts.append("CPU 99% · RAM 99%")
+            }
+            if SystemMonitorManager.shared.showGPUMenuBar && SystemMonitorManager.shared.hasGPU {
+                templateParts.append("GPU 99%")
+            }
         }
         if parts.isEmpty {
             button.title = ""
             button.imagePosition = .imageOnly
+            if lastMenuBarLayoutSignature != "icon-only" {
+                statusItem.length = NSStatusItem.variableLength
+                lastMenuBarLayoutSignature = "icon-only"
+            }
         } else {
-            button.title = " " + parts.joined(separator: " · ")
+            let title = " " + parts.joined(separator: " · ")
+            let signature = templateParts.joined(separator: "|")
+            if lastMenuBarLayoutSignature != signature {
+                let font = button.font ?? NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+                let template = " " + templateParts.joined(separator: " · ")
+                let textWidth = (template as NSString).size(withAttributes: [.font: font]).width
+                // Fixed width accommodates icon + padding + 1-digit headroom (e.g., 100%) so icons never jitter.
+                statusItem.length = ceil(textWidth) + 34
+                button.alignment = .left
+                lastMenuBarLayoutSignature = signature
+            }
+            button.title = title
             button.imagePosition = .imageLeading
         }
     }
@@ -251,6 +259,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         PermissionsManager.shared.setPopoverVisible(true)
         ThermalManager.shared.setPopoverVisible(true)
         FanManager.shared.setPopoverVisible(true)
+        AppAudioMixerManager.shared.setPopoverVisible(true)
         DisplayManager.shared.checkAccessibility()
     }
 
@@ -260,6 +269,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         PermissionsManager.shared.setPopoverVisible(false)
         ThermalManager.shared.setPopoverVisible(false)
         FanManager.shared.setPopoverVisible(false)
+        AppAudioMixerManager.shared.setPopoverVisible(false)
     }
 }
 
