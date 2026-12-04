@@ -3030,13 +3030,13 @@ struct ThermalAndFanCardView: View {
 
 // MARK: - Footer
 
-/* Hallmark · component: footer-license-pill · genre: macos-native · theme: system-tokens · pre-emit critique: P5 H5 E5 S5 R5 V4 */
+/* Hallmark · component: footer-actions · genre: macos-native · theme: system-tokens · pre-emit critique: P5 H5 E5 S5 R5 V4 */
 struct FooterView: View {
     @ObservedObject var updateManager: UpdateManager
     @Binding var supportPanel: SupportPanel?
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
             Button {
                 supportPanel = .refund
             } label: {
@@ -3045,7 +3045,13 @@ struct FooterView: View {
             .buttonStyle(.plain)
             .help(tr("Xem mã bản quyền cũ để đối chiếu hoàn tiền", "View your old license code for a refund"))
 
-            Spacer()
+            Link(destination: URL(string: "https://forms.gle/4xGBf4F5AsW4gajb8")!) {
+                supportLabel(tr("Báo lỗi", "Report Bug"), icon: "ladybug")
+            }
+            .buttonStyle(.plain)
+            .help(tr("Mở biểu mẫu báo lỗi HyperMac", "Open the HyperMac bug report form"))
+
+            Spacer(minLength: 0)
 
             // Author Link Button
             Button {
@@ -3117,16 +3123,19 @@ struct FooterView: View {
             .buttonStyle(.plain)
             .help(tr("Ủng hộ tác giả phát triển phần mềm", "Support the author"))
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 10)
         .padding(.vertical, 5)
     }
     private func supportLabel(_ title: String, icon: String) -> some View {
-        Label(title, systemImage: icon)
-            .font(.system(size: FS.caption, weight: .medium))
-            .lineLimit(1)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2.5)
-            .background(Capsule().fill(Color.primary.opacity(0.06)))
+        HStack(spacing: 3) {
+            Image(systemName: icon)
+            Text(title).lineLimit(1)
+        }
+        .font(.system(size: FS.caption, weight: .medium))
+        .fixedSize(horizontal: true, vertical: false)
+        .padding(.horizontal, 5)
+        .padding(.vertical, 2.5)
+        .background(Capsule().fill(Color.primary.opacity(0.06)))
     }
 }
 

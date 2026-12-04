@@ -1,7 +1,7 @@
 {
-  "version": "2.0.1",
-  "name": "HyperMac v2.0.1",
-  "notes": "## HyperMac v2.0.1\n\n- HyperMac trở lại mã nguồn mở và miễn phí cho tất cả. Bỏ kích hoạt, thời hạn dùng thử và thanh toán trong ứng dụng.\n- Nút Donate đã trở lại để mọi người có thể ủng hộ tự nguyện.\n- Đã mua bản v2.0.0? Mở HyperMac → Hoàn tiền để xem và sao chép mã bản quyền đã lưu trên máy. Điền mã vào biểu mẫu do tác giả thông báo.\n",
-  "download_url": "https://github.com/mrgoose000000-gif/HyperMac/releases/download/v2.0.1/HyperMac.zip",
-  "html_url": "https://github.com/mrgoose000000-gif/HyperMac/releases/tag/v2.0.1"
+  "version": "2.0.2",
+  "name": "HyperMac v2.0.2",
+  "notes": "## HyperMac v2.0.2\n\n- Thêm nút **Báo lỗi** cạnh **Hoàn tiền** để mở biểu mẫu góp ý và báo sự cố.\n- Bố trí lại thanh dưới để các nút vẫn đọc rõ khi có thông báo cập nhật.\n\nHyperMac tiếp tục miễn phí và mã nguồn mở. Bản cài Universal 2 hỗ trợ Apple Silicon và Intel.\n",
+  "download_url": "https://github.com/mrgoose000000-gif/HyperMac/releases/download/v2.0.2/HyperMac.zip",
+  "html_url": "https://github.com/mrgoose000000-gif/HyperMac/releases/tag/v2.0.2"
 }
