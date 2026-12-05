@@ -48,6 +48,50 @@ private var gCurrentTap: CFMachPort? = nil
 private var gLastSnapArrowKey: Int64 = 0
 private var gLastSnapArrowTime: TimeInterval = 0
 
+private var clipboardKeyRemapper = ClipboardKeyRemapper()
+
+struct ClipboardKeyRemapper {
+    // Keep the original key-to-command pairing until key-up, even if modifiers are released first.
+    private var pressed: [UInt16: UInt16] = [:]
+
+    mutating func reset() { pressed.removeAll() }
+
+    @discardableResult
+    mutating func remap(_ event: CGEvent, type: CGEventType, using configuration: ShortcutConfiguration) -> Bool {
+        guard type == .keyDown || type == .keyUp else { return false }
+        let code = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+        let target: UInt16?
+        if type == .keyUp {
+            target = pressed.removeValue(forKey: code)
+        } else if event.getIntegerValueField(.keyboardEventAutorepeat) != 0 {
+            target = pressed[code]
+        } else {
+            let copyBindings = configuration.bindings[.copySelection] ?? []
+            let pasteBindings = configuration.bindings[.pasteClipboard] ?? []
+            guard !copyBindings.isEmpty || !pasteBindings.isEmpty else {
+                pressed.removeValue(forKey: code)
+                return false
+            }
+            let input = ShortcutBinding(code, event.flags)
+            if copyBindings.contains(input) {
+                target = 8 // C
+            } else if pasteBindings.contains(input) {
+                target = 9 // V
+            } else {
+                target = nil
+            }
+            pressed[code] = target
+        }
+
+        guard let target else { return false }
+        event.setIntegerValueField(.keyboardEventKeycode, value: Int64(target))
+        event.flags = .maskCommand
+        var character: UniChar = target == 8 ? 99 : 118 // c or v, regardless of the trigger key
+        withUnsafePointer(to: &character) { event.keyboardSetUnicodeString(stringLength: 1, unicodeString: $0) }
+        return true
+    }
+}
+
 /// Maps macOS virtual keycodes for 1...9 to their 0-based clipboard row index.
 private func clipboardQuickPasteIndex(for keyCode: Int64) -> Int? {
     switch keyCode {
@@ -117,6 +161,7 @@ private func eventTapCallback(
 
     if type == .tapDisabledByTimeout {
         // Timeout from macOS -> Re-enable safely
+        clipboardKeyRemapper.reset()
         if let tap = gCurrentTap {
             CGEvent.tapEnable(tap: tap, enable: true)
         }
@@ -125,6 +170,7 @@ private func eventTapCallback(
 
     // Recording owns keyboard events before any global shortcuts or HUD navigation.
     if gIsRecordingShortcut {
+        clipboardKeyRemapper.reset()
         if type == .keyDown {
             let code = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
             let flags = event.flags
@@ -134,6 +180,9 @@ private func eventTapCallback(
         }
         if type == .keyUp || type == .flagsChanged { return nil }
     }
+
+    // Translate before local handlers so the extra bindings behave like the usual ⌘C / ⌘V.
+    clipboardKeyRemapper.remap(event, type: type, using: gShortcutConfiguration)
 
     // Let the native text editor receive typing, Space, IME, clipboard and undo keys.
     // Escape/Return are handled by the editor; mouse events still follow the normal tap path.
@@ -620,6 +669,7 @@ func configuredShortcutMatch(_ key: UInt16, flags: CGEventFlags) -> ShortcutMatc
     case .clipboard: enabled = gIsClipboardEnabled
     case .switchWindows: enabled = gIsAltTabEnabled
     case .menuBar: enabled = gIsMenuBarHiderEnabled
+    case .copySelection, .pasteClipboard: return nil // Already handled by ClipboardKeyRemapper.
     default: enabled = gIsWindowSnapEnabled
     }
     return enabled ? match : nil
@@ -699,6 +749,7 @@ public class KeyInterceptor {
     }
 
     public func stop() {
+        clipboardKeyRemapper.reset()
         if let tap = eventTap {
             CGEvent.tapEnable(tap: tap, enable: false)
             if let source = runLoopSource {

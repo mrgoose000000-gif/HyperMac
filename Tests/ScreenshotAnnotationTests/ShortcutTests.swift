@@ -18,6 +18,59 @@ extension ScreenshotAnnotationTests {
         #expect(config.match(123, flags: [.maskControl, .maskAlternate, .maskNumericPad])?.action == .leftHalf)
         #expect(config.match(8, flags: .maskCommand) == nil)
     }
+    @Test @MainActor func extraClipboardBindingsAreOptInPersistedAndRemapped() throws {
+        let (manager, defaults, name) = shortcutStore()
+        defer { defaults.removePersistentDomain(forName: name) }
+        var remapper = ClipboardKeyRemapper()
+
+        func key(_ code: UInt16, down: Bool = true, _ flags: CGEventFlags = .maskControl) throws -> CGEvent {
+            let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down))
+            event.flags = flags
+            return event
+        }
+
+        func remap(_ event: CGEvent, type: CGEventType, using configuration: ShortcutConfiguration) -> Bool {
+            remapper.remap(event, type: type, using: configuration)
+        }
+
+        let untouched = try key(8)
+        #expect(!remap(untouched, type: .keyDown, using: manager.configuration))
+        #expect(untouched.flags == .maskControl)
+        #expect(manager.set(.init(8, .maskControl), action: .copySelection, index: nil) == nil)
+        #expect(manager.set(.init(9, .maskControl), action: .pasteClipboard, index: nil) == nil)
+        #expect(manager.set(.init(8, .maskControl), action: .screenshot, index: 0) != nil)
+        let reloaded = ShortcutManager(defaults: defaults, publishRuntime: false)
+        let copy = try key(8)
+        let paste = try key(9)
+        #expect(remap(copy, type: .keyDown, using: reloaded.configuration))
+        #expect(remap(paste, type: .keyDown, using: reloaded.configuration))
+        #expect(copy.flags == .maskCommand && paste.flags == .maskCommand)
+
+        // Releasing Ctrl before the trigger key still delivers a matching Command key-up.
+        let released = try key(9, down: false, [])
+        #expect(remap(released, type: .keyUp, using: reloaded.configuration))
+        #expect(released.flags == .maskCommand)
+        #expect(!remap(released, type: .keyUp, using: reloaded.configuration))
+
+        let nativeCopy = try key(8, .maskCommand)
+        #expect(!remap(nativeCopy, type: .keyDown, using: reloaded.configuration))
+        #expect(nativeCopy.flags == .maskCommand)
+
+        // A shortcut can also use a different letter from the command it produces.
+        #expect(reloaded.set(.init(38, .maskControl), action: .copySelection, index: nil) == nil)
+        let alternateCopy = try key(38)
+        #expect(remap(alternateCopy, type: .keyDown, using: reloaded.configuration))
+        #expect(alternateCopy.getIntegerValueField(.keyboardEventKeycode) == 8)
+        #expect(NSEvent(cgEvent: alternateCopy)?.charactersIgnoringModifiers == "c")
+        let repeatCopy = try key(38, [])
+        repeatCopy.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
+        #expect(remap(repeatCopy, type: .keyDown, using: reloaded.configuration))
+        #expect(repeatCopy.getIntegerValueField(.keyboardEventKeycode) == 8)
+
+        _ = reloaded.restore(.copySelection)
+        #expect(reloaded.configuration.bindings[.copySelection] == [])
+    }
+
     @Test func switchingReverseAndConflictReservation() {
         var config = ShortcutConfiguration()
         let trigger = ShortcutBinding(40, [.maskControl, .maskAlternate])

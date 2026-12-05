@@ -41,6 +41,7 @@ struct ShortcutBinding: Codable, Equatable, Hashable {
 
 enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
     case screenshot, screenshotOCR, clipboard, switchWindows
+    case copySelection, pasteClipboard
     case leftHalf, rightHalf, topHalf, bottomHalf, maximize, center, restoreWindow
     case topLeft, topRight, bottomLeft, bottomRight
     case nextDisplay, previousDisplay, restorePrimaryDisplay, menuBar
@@ -50,6 +51,8 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .screenshot: return tr("Chụp màn hình", "Screenshot")
         case .screenshotOCR: return tr("Quét chữ từ màn hình (OCR)", "Capture Text (OCR)")
         case .clipboard: return tr("Mở Clipboard", "Open Clipboard")
+        case .copySelection: return tr("Sao chép", "Copy")
+        case .pasteClipboard: return tr("Dán", "Paste")
         case .switchWindows: return tr("Chuyển cửa sổ", "Switch windows")
         case .leftHalf: return tr("Nửa trái", "Left half")
         case .rightHalf: return tr("Nửa phải", "Right half")
@@ -75,6 +78,7 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .screenshot: return [.init(18, [.maskCommand, .maskShift]), .init(118, [])]
         case .screenshotOCR: return [.init(19, [.maskCommand, .maskShift])] // ⇧⌘2
         case .clipboard: return [.init(8, [.maskCommand, .maskShift])]
+        case .copySelection, .pasteClipboard: return []
         case .switchWindows: return [.init(48, .maskCommand), .init(48, .maskAlternate)]
         case .leftHalf: return [.init(123, co)]
         case .rightHalf: return [.init(124, co)]

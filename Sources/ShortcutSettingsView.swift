@@ -45,6 +45,7 @@ final class ShortcutSettingsWindow: NSObject, NSWindowDelegate {
 struct ShortcutSettingsView: View {
     @ObservedObject var manager: ShortcutManager
     private let groups: [(String, [ShortcutAction])] = [
+        (tr("Sao chép và dán", "Copy and paste"), [.copySelection, .pasteClipboard]),
         (tr("Mở chức năng", "Open features"), [.screenshot, .screenshotOCR, .clipboard, .switchWindows, .menuBar]),
         (tr("Chia cửa sổ", "Arrange windows"), [.leftHalf, .rightHalf, .topHalf, .bottomHalf, .maximize, .center, .restoreWindow, .topLeft, .topRight, .bottomLeft, .bottomRight]),
         (tr("Màn hình", "Displays"), [.restorePrimaryDisplay, .nextDisplay, .previousDisplay])
@@ -61,6 +62,12 @@ struct ShortcutSettingsView: View {
                         VStack(alignment: .leading, spacing: 12) {
                             Text(group.0).font(.system(size: FS.title, weight: .semibold)).foregroundStyle(.secondary)
                             ForEach(group.1) { action in row(action) }
+                            if group.1.contains(.copySelection) {
+                                Text(tr("⌘C và ⌘V vẫn dùng được sau khi gán phím khác. Gán Ctrl+C sẽ thay phím ngắt lệnh trong Terminal.",
+                                        "⌘C and ⌘V still work after you assign other keys. Assigning Ctrl+C replaces the interrupt shortcut in Terminal."))
+                                    .font(.system(size: FS.caption)).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                     }
                     Text(tr("Chuyển cửa sổ: giữ phím bổ trợ, nhấn thêm Shift để chuyển ngược; thả phím bổ trợ để chọn. ⌘C, ⌘Z, Esc và phím thao tác trong trình chỉnh sửa vẫn giữ nguyên.",
@@ -81,6 +88,13 @@ struct ShortcutSettingsView: View {
             }
         }.padding(18).frame(minWidth: 360, minHeight: 360)
     }
+    private func bindingButton(_ title: String, action: ShortcutAction, index: Int?) -> some View {
+        Button(title) { ShortcutRecorder.shared.begin(action, index: index, manager: manager) }
+            .font(.system(size: FS.body, weight: .medium, design: .monospaced))
+            .help(tr("Bấm để đổi phím", "Click to change shortcut"))
+            .accessibilityLabel("\(action.title): \(title)")
+    }
+
     private func row(_ action: ShortcutAction) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -97,15 +111,22 @@ struct ShortcutSettingsView: View {
             }
             let values = manager.configuration.bindings[action] ?? []
             if values.isEmpty {
-                Text(tr("Đã tắt phím tắt", "Shortcut disabled")).font(.system(size: FS.caption)).foregroundStyle(.secondary)
+                if action == .copySelection || action == .pasteClipboard {
+                    HStack(spacing: 6) {
+                        bindingButton(action == .copySelection ? "⌘C" : "⌘V", action: action, index: nil)
+                            .controlSize(.small)
+                        Text(tr("Mặc định · bấm để gán phím khác", "Default · click to assign another shortcut"))
+                            .font(.system(size: FS.caption)).foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text(tr("Đã tắt phím tắt", "Shortcut disabled"))
+                        .font(.system(size: FS.caption)).foregroundStyle(.secondary)
+                }
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), alignment: .leading)], alignment: .leading, spacing: 6) {
                     ForEach(Array(values.enumerated()), id: \.offset) { index, binding in
                         HStack(spacing: 2) {
-                            Button(binding.title) { ShortcutRecorder.shared.begin(action, index: index, manager: manager) }
-                                .font(.system(size: FS.body, weight: .medium, design: .monospaced))
-                                .help(tr("Bấm để đổi phím", "Click to change shortcut"))
-                                .accessibilityLabel("\(action.title): \(binding.title)")
+                            bindingButton(binding.title, action: action, index: index)
                             Button { manager.remove(action, index: index); manager.settingsMessage = nil } label: { Image(systemName: "xmark") }
                                 .accessibilityLabel(tr("Xóa \(binding.title)", "Remove \(binding.title)"))
                         }.controlSize(.small)

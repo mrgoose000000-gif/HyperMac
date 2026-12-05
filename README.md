@@ -1,230 +1,95 @@
-# ⚡ HyperMac — Siêu Tiện Ích Tất-Cả-Trong-Một Cho Mac (Apple Silicon)
+# HyperMac — Tiện ích menu bar cho macOS
 
-[![Version](https://img.shields.io/badge/version-v2.0.2-blue.svg)](https://github.com/mrgoose000000-gif/HyperMac/releases/latest)
-[![Platform](https://img.shields.io/badge/platform-macOS%2014.0%2B-black.svg)](https://github.com/mrgoose000000-gif/HyperMac)
-[![Architecture](https://img.shields.io/badge/architecture-Apple%20Silicon%20(arm64)-brightgreen.svg)](https://github.com/mrgoose000000-gif/HyperMac)
-[![Memory Footprint](https://img.shields.io/badge/RAM-~45MB-success.svg)](https://github.com/mrgoose000000-gif/HyperMac)
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
-[![Donate](https://img.shields.io/badge/❤️_Donate-Ủng_hộ-ff69b4.svg)](#-ủng-hộ-phát-triển-donate)
+[![Phiên bản mới nhất](https://img.shields.io/github/v/release/mrgoose000000-gif/HyperMac)](https://github.com/mrgoose000000-gif/HyperMac/releases/latest)
+[![macOS 14 trở lên](https://img.shields.io/badge/macOS-14%2B-black.svg)](#tải-và-cài-đặt)
+[![Universal 2](https://img.shields.io/badge/Universal%202-Apple%20Silicon%20%2F%20Intel-blue.svg)](#tải-và-cài-đặt)
+[![GPLv3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![Donate](https://img.shields.io/badge/Donate-Ủng%20hộ-ff69b4.svg)](#-ủng-hộ-phát-triển-donate)
 
-> 🚀 **HyperMac** là bộ công cụ tối thượng viết bằng **Swift thuần** dành riêng cho máy Mac chạy chip **Apple Silicon (M1, M2, M3, M4, M5 — Air / Pro / Max / Ultra)**. Ứng dụng gom trọn tính năng của **9 ứng dụng rời rạc** vào một icon duy nhất trên thanh Menu Bar với mức tiêu hao RAM siêu nhẹ **chỉ ~45MB**:
-> 
-> **Bartender & Hidden Bar** (Gom gọn thanh Menu Bar) + **CleanMyMac & AppCleaner** (Dọn rác hệ thống & Gỡ app tận gốc) + **Rectangle** (Chia cửa sổ) + **AltTab** (Chuyển cửa sổ đa hàng) + **Finder Cut & Paste** (Cắt & Dán tệp Windows-style) + **Maccy** (Lịch sử Clipboard) + **AlDente Pro** (Khóa sạc 80% SMC) + **BetterDisplay** (Chỉnh sáng màn ngoài F1/F2) + **Nhiệt độ & Điều khiển quạt** (Đo nhiệt độ nhân CPU/GPU từ AppleSMC + cảm biến HID PMU & điều khiển đa quạt) + **Đo tốc độ chép file** (ổ vật lý & NAS qua LAN).
+HyperMac gom các tiện ích thường dùng vào một biểu tượng `⌘` trên thanh menu. Bạn có thể chia cửa sổ, chuyển cửa sổ bằng AltTab, quản lý clipboard, chụp màn hình và quét chữ, chỉnh màn hình, theo dõi phần cứng và dọn dẹp tệp. Từ v2.0.1, HyperMac miễn phí và mã nguồn mở. App không yêu cầu kích hoạt hoặc đăng ký bản quyền. Donate là ủng hộ tự nguyện.
 
-Từ v2.0.1, HyperMac miễn phí và mã nguồn mở. App không yêu cầu kích hoạt và không kết nối dịch vụ cấp phép cũ. Donate là ủng hộ tự nguyện.
+## Tải và cài đặt
 
-Nếu đang dùng v2.0.0, hãy thoát HyperMac rồi thay ứng dụng trong Applications bằng bản mới. Không cần xóa dữ liệu HyperMac. Đã mua bản v2.0.0? Mở **Hoàn tiền** ở chân bảng điều khiển để sao chép mã đã lưu. Nếu không còn mã, liên hệ tác giả để đối chiếu giao dịch.
+**Yêu cầu macOS 14 trở lên.** Bộ cài Universal 2 chạy trên Apple Silicon và Intel. Điều khiển quạt, cảm biến, giới hạn sạc và một số chức năng màn hình phụ thuộc phần cứng và phiên bản macOS. Chỉnh âm lượng từng ứng dụng cần macOS 14.2 trở lên.
 
----
+[Tải HyperMac ZIP](https://github.com/mrgoose000000-gif/HyperMac/releases/latest/download/HyperMac.zip) · [Xem DMG, SHA-256 và mã nguồn theo phiên bản](https://github.com/mrgoose000000-gif/HyperMac/releases/latest)
 
-## 📥 TẢI VỀ & CÀI ĐẶT NHANH (Trong 30 Giây)
+1. Giải nén ZIP rồi kéo `HyperMac.app` vào **Applications**. Nếu tải DMG, mở DMG rồi kéo app vào **Applications**.
+2. Mở HyperMac. Bảng điều khiển nằm ở biểu tượng `⌘` trên thanh menu.
+3. Bản phát hành dùng chữ ký tự ký và chưa qua quy trình notarization của Apple. Nếu macOS báo không thể xác minh app, hãy kiểm tra bạn tải từ trang GitHub Releases chính thức, rồi vào **Cài đặt hệ thống → Quyền riêng tư & Bảo mật → Vẫn mở (Open Anyway)** nếu tùy chọn xuất hiện. Xem [hướng dẫn của Apple](https://support.apple.com/en-us/102445).
 
-### ⬇️ Bước 1: Tải bộ cài dựng sẵn
-Bấm vào nút bên dưới để tải về phiên bản mới nhất:
+Bạn có thể dùng `SHA256SUMS.txt` trên cùng trang phát hành để đối chiếu bộ cài. Chạy `shasum -a 256 HyperMac.zip` (hoặc thay bằng `HyperMac.dmg`) tại thư mục tải về và so sánh với dòng tương ứng.
 
-[![Download HyperMac](https://img.shields.io/badge/📥_TẢI_VỀ-HyperMac.zip_(v2.0.2)-2563EB?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/mrgoose000000-gif/HyperMac/releases/latest/download/HyperMac.zip)
+### Cập nhật
 
-*(Hoặc vào trang [GitHub Releases](https://github.com/mrgoose000000-gif/HyperMac/releases) để xem danh sách tất cả các bản phát hành).*
+Trong app, chọn **Cập nhật → Cập nhật ngay** khi có bản mới. Nếu đang dùng bản trả phí v2.0.0 hoặc cần cập nhật thủ công, hãy thoát HyperMac rồi thay `HyperMac.app` trong **Applications** bằng bản mới. Giữ dữ liệu ứng dụng để giữ cài đặt và mã bản quyền cũ phục vụ hoàn tiền.
 
----
+## Quyền và dữ liệu
 
-### 📦 Bước 2: Cài đặt vào máy
-1. Nhấp đúp vào tệp **`HyperMac.zip`** vừa tải về để giải nén ra ứng dụng **`HyperMac.app`**.
-2. **Kéo tệp `HyperMac.app` vào thư mục `Applications` (Ứng dụng)** của máy Mac.
+HyperMac hiển thị tình trạng cấp quyền trong tab **Màn hình**. Bạn có thể chọn quyền dựa trên tính năng mình dùng:
 
----
+| Quyền hoặc thành phần | Dùng cho | Nếu bỏ qua |
+| --- | --- | --- |
+| **Trợ năng (Accessibility)** | Phím tắt toàn hệ thống, chia và chuyển cửa sổ, gom thanh menu, thao tác Finder. | Các tính năng cần đọc hoặc điều khiển giao diện sẽ bị giới hạn. |
+| **Ghi màn hình (Screen Recording)** | Chụp màn hình, quét chữ từ ảnh chụp và xem trước cửa sổ trong AltTab. | AltTab vẫn có thể hiện biểu tượng ứng dụng. Chụp màn hình và OCR từ màn hình cần quyền này. |
+| **Ghi âm thanh hệ thống** | Chỉnh hoặc tắt âm thanh đầu ra của từng ứng dụng. | Bộ trộn âm lượng không điều chỉnh được âm thanh của ứng dụng. |
+| **Helper phần cứng (SMC)** | Điều khiển quạt và các chế độ giới hạn sạc cần ghi vào SMC. Cài helper cần xác thực quản trị. | Các chế độ cần helper không hoạt động. Khả năng giới hạn sạc qua hệ thống còn tùy máy. |
+| **Bluetooth** | Tùy chọn tự ngắt Bluetooth khi ngủ trong Sleep Guard. | Tùy chọn ngắt Bluetooth không hoạt động. |
+| **Tự động hóa (Automation)** | Một số thao tác của Dọn dẹp thông qua Finder. | Những thao tác cần Finder có thể không thực hiện được. |
 
-### 🛡️ Bước 3: Mở app & Xử lý cảnh báo bảo mật macOS (Làm 1 lần duy nhất)
+OCR chạy trên máy qua Apple Vision. Lịch sử clipboard được lưu và mã hóa cục bộ. HyperMac có thể kiểm tra bản mới trên GitHub khi khởi động. Bạn có thể tắt tùy chọn này trong mục **Cập nhật**. Từ v2.0.1, app không đồng bộ với dịch vụ cấp phép cũ.
 
-Do HyperMac là phần mềm mã nguồn mở miễn phí (chưa mua chứng chỉ Apple Developer trả phí 99$/năm), khi bạn mở app lần đầu, macOS Gatekeeper sẽ hiện thông báo:
-> *"HyperMac Not Opened: Apple could not verify that HyperMac is free of malware..."*
+## Tính năng và phím tắt
 
-Để mở app, bạn chỉ cần chọn **1 trong 2 cách** rất đơn giản:
+Bạn có thể đổi phím tắt trong tab **Phím tắt**. Một số tổ hợp mặc định:
 
-#### 👉 Cách A: Dùng chuột (Không cần gõ lệnh)
-1. Bấm nút **Done** trên bảng thông báo cảnh báo.
-2. Mở **Cài đặt hệ thống (System Settings)** ➔ chọn mục **Quyền riêng tư & Bảo mật (Privacy & Security)**.
-3. Cuộn xuống mục **Bảo mật (Security)**, bạn sẽ thấy thông báo *"HyperMac was blocked..."*.
-4. Bấm nút **"Open Anyway" (Vẫn mở)** ➔ Quét Touch ID hoặc nhập mật khẩu máy để xác nhận.
+| Thao tác | Phím tắt |
+| --- | --- |
+| Chuyển cửa sổ | `⌘Tab` hoặc `⌥Tab` |
+| Lịch sử Clipboard | `⇧⌘C` |
+| Sao chép / Dán | `⌘C` / `⌘V`. Gán thêm phím trong **Tự gán phím → Sao chép và dán**. |
+| Ngăn kéo Menu Bar | `⌥⌘B` |
+| Chụp ảnh vùng chọn | `⇧⌘1` |
+| Quét chữ OCR | `⇧⌘2` hoặc `⌘O` trong trình chụp ảnh |
+| Chia cửa sổ theo nửa màn hình | `⌃⌥` + phím mũi tên |
+| Phóng to cửa sổ trong vùng làm việc | `⌃⌥↵` |
+| Căn giữa cửa sổ | `⌃⌥C` |
+| Khôi phục kích thước trước khi HyperMac sắp xếp cửa sổ | `⌃⌥⌫` |
+| Chuyển cửa sổ giữa các màn hình | `⌥⌘←` / `⌥⌘→` |
+| Mở lại màn hình tích hợp | `⌃⌥⌘1` |
 
-#### 👉 Cách B: Dùng Terminal (Nhanh nhất trong 1 giây)
-Mở ứng dụng **Terminal** trên Mac, dán dòng lệnh sau rồi ấn **Enter**:
-```bash
-xattr -cr /Applications/HyperMac.app
-```
-Sau đó mở HyperMac bình thường từ Spotlight (`Cmd + Space` gõ `HyperMac`) hoặc trong Launchpad!
+- **Cửa sổ và Finder:** Chọn **Giữ kích thước** hoặc **Co giãn theo màn hình** trong **Phím tắt → Chia cửa sổ**. Khi bật tính năng Cắt/Dán Finder, dùng `⌘X` rồi `⌘V` để di chuyển tệp.
+- **Clipboard và ảnh chụp:** Tìm kiếm, ghim và dán từ lịch sử clipboard. Trình chụp màn hình hỗ trợ vẽ, chèn chữ, làm mờ kiểu pixel và hoàn tác.
+- **Màn hình:** Chỉnh độ phân giải và tần số quét trong các chế độ macOS hỗ trợ, chỉnh sáng màn ngoài qua gamma, ngắt mềm màn và tạo màn hình ảo, gồm cấu hình ultrawide.
+- **Phần cứng và âm thanh:** Xem nhiệt độ, mức sử dụng tài nguyên và tốc độ chép tệp. Trên phần cứng tương thích có thể chỉnh quạt, đặt giới hạn sạc hoặc sạc đầy tạm thời. Việc giữ ngưỡng sạc khi ngủ phụ thuộc cơ chế máy hỗ trợ. Bộ trộn âm lượng cho phép chỉnh và tắt âm từng ứng dụng.
+- **Tiện ích khác:** Giữ máy thức, gom biểu tượng thanh menu, dọn cache, tìm tệp lớn và gỡ ứng dụng. Xem danh sách mục đã chọn trước khi dọn.
 
----
+## Báo lỗi và hoàn tiền
 
-### 🔐 Bước 4: Cấp quyền hoạt động (Trực quan với 1-chạm)
-Từ bản **v1.8.0**, HyperMac tích hợp sẵn thẻ **"Cấp quyền phần mềm"** trực quan ngay tại đầu tab Màn hình:
-* Nếu máy chưa đủ quyền, thẻ sẽ báo đỏ nhẹ kèm số lượng quyền còn thiếu.
-* Bấm vào thẻ để xổ xuống chi tiết: app giải thích rõ **tại sao cần cấp từng quyền** (Trợ năng, Ghi màn hình, SMC, Bluetooth) và cung cấp sẵn nút **`Cấp quyền ngay` / `Mở Cài đặt`** để mở thẳng trang cài đặt của macOS mà bạn không cần phải tự tìm đường dẫn.
-* Khi đã cấp đủ, ô sẽ tự động đổi sang màu xanh/xám dịu và báo **`✓ Đầy đủ quyền`**.
+- **Báo lỗi:** Bấm **Báo lỗi** cạnh **Hoàn tiền** hoặc mở [biểu mẫu báo lỗi](https://forms.gle/4xGBf4F5AsW4gajb8). Gửi mẫu Mac, phiên bản macOS và HyperMac, các bước tái hiện và thông báo lỗi nếu có.
+- **Hoàn tiền v2.0.0:** Mở **Hoàn tiền → Sao chép mã → Điền link hoàn tiền**, hoặc mở [biểu mẫu hoàn tiền](https://forms.gle/qwS6U2UKSDUfdHGeA). HyperMac đọc mã đã lưu trên máy, kể cả khi mã hết hạn. Nếu đã mua nhưng không còn mã, liên hệ tác giả để đối chiếu giao dịch.
 
-> 💡 **Sau khi cập nhật lên bản mới:** HyperMac tự kiểm tra và khôi phục quyền Trợ năng. Bản phát hành v1.6.0 trở đi được ký bằng chứng chỉ cố định, nên các lần cập nhật sau không còn bị mất quyền nữa.
+Biểu mẫu Google có thể yêu cầu đăng nhập. Chỉ gửi mã bản quyền và thông tin hoàn tiền qua kênh dành cho hoàn tiền.
 
----
+## Tự biên dịch
 
-## 🎮 BẢNG HƯỚNG DẪN SỬ DỤNG & PHÍM TẮT
-
-HyperMac nằm gọn gàng trên thanh Menu Bar góc trên bên phải (biểu tượng `⌘`). Dưới đây là phím tắt của các tính năng:
-
-### ✂️ 1. Cắt & Dán Tệp Trong Finder (Giống Ctrl+X ➔ Ctrl+V trên Windows)
-Mang cơ chế Cut & Paste quen thuộc từ Windows lên Finder của macOS:
-* **Cắt tệp / thư mục:** Chọn tệp trong Finder và bấm **`⌘ Command + X`**.
-  * HyperMac sẽ nhận diện và đưa tệp vào trạng thái Cắt, hiển thị thông báo nổi (HUD Toast): `✂️ Đã cắt: [Tên tệp] • Bấm ⌘V để di chuyển • Esc để hủy` kèm âm thanh phản hồi nhẹ.
-* **Dán / Di chuyển tệp:** Di chuyển tới thư mục đích và bấm **`⌘ Command + V`**.
-  * Tệp sẽ được di chuyển tức thì (*Move Item Here*) vào thư mục mới thay vì phải bấm tổ hợp `⌥ Option + ⌘ Command + V` khó nhớ của macOS.
-* **Hủy lệnh cắt:** Bấm phím **`Esc`** hoặc bấm **`⌘ Command + C`** (chuyển sang sao chép bình thường).
-* **Thông minh khi đổi tên:** Tự động phát hiện khi bạn đang đổi tên tệp (*rename*) hoặc gõ tìm kiếm để giữ nguyên chức năng cắt văn bản bình thường.
-
----
-
-### 🪟 2. Chia Cửa Sổ (Thay thế Rectangle)
-Điều khiển cửa sổ siêu tốc độ trễ 0ms, tự động căn chuẩn tỷ lệ khi chuyển màn hình:
-
-| Thao tác | Phím tắt mặc định | Mô tả |
-| :--- | :--- | :--- |
-| **Nửa trên** | `⌃ Control + ⌥ Option + ↑` | Cửa sổ chiếm 50% bên trên |
-| **Nửa dưới** | `⌃ Control + ⌥ Option + ↓` | Cửa sổ chiếm 50% bên dưới |
-| **Nửa trái** | `⌃ Control + ⌥ Option + ←` | Cửa sổ chiếm 50% bên trái |
-| **Nửa phải** | `⌃ Control + ⌥ Option + →` | Cửa sổ chiếm 50% bên phải |
-| **Toàn màn hình** | `⌃ Control + ⌥ Option + ↵ Return` | Phóng to cửa sổ đầy màn hình |
-| **Căn giữa** | `⌃ Control + ⌥ Option + ⌫ Delete` | Thu cửa sổ về chính giữa màn hình |
-| **Chia 4 góc màn hình** | `⌃⌥ + ←↑ / →↑ / ←↓ / →↓`<br>hoặc `⌃⌥ + U / I / J / K`<br>hoặc Numpad `7 / 9 / 1 / 3` | Bố trí cửa sổ vào 1/4 góc màn hình |
-| **Sang màn hình khác** | `⌥ Option + ⌘ Command + → / ←` | Di chuyển cửa sổ qua màn hình phụ/chính (scale chuẩn tỷ lệ) |
-
----
-
-### 🔀 3. Chuyển Đổi Cửa Sổ Trực Quan (Thay thế AltTab)
-Trình chuyển đổi cửa sổ dạng xem trước trực quan (Thumbnail Live Preview) cực xịn:
-* **Mở trình chuyển đổi:** Nhấn giữ **`⌘ Command + Tab`** (hoặc `⌥ Option + Tab`).
-* **Lưới đa hàng thích ứng (Adaptive Grid):** Tự động dàn thành nhiều hàng cân đối, hình ảnh xem trước kích thước lớn (260x188pt), sắc nét và rõ ràng.
-* **Điều hướng 4 chiều:** Bấm các phím mũi tên **`↑ ↓ ← →`** để duyệt giữa các hàng và cột; bấm `Tab` để sang ô tiếp theo, `~` để lùi lại.
-* **Lọc theo màn hình hiện tại (Multi-Monitor):** Tùy chọn chỉ hiển thị các cửa sổ đang nằm trên màn hình mà con trỏ chuột đang đứng (`[ 🖥️ Màn hình này ]`).
-* **Chuẩn MRU:** Đảo nhanh giữa 2 cửa sổ gần nhất chỉ bằng 1 cú nhấp thả.
-* **Thao tác nhanh:**
-  * Bấm phím **`W`**: Đóng nhanh cửa sổ đang chọn.
-  * Bấm phím **`Q`**: Thoát hẳn ứng dụng đó (`Quit`).
-  * Bấm phím **`Esc`**: Hủy chuyển đổi.
-
----
-
-### 📋 4. Lịch Sử Clipboard (Thay thế Maccy)
-Lưu trữ lịch sử văn bản, hình ảnh, liên kết, mã màu đã sao chép:
-* **Mở Clipboard:** Bấm **`⌘ Command + ⇧ Shift + C`** (hoặc `⌘ + ⇧ + V`).
-* **Dán siêu tốc:** Bấm phím số **`1` đến `9`** để dán tức thì dòng tương ứng vào văn bản mà không cần click chuột.
-* **Thao tác nhanh:**
-  * Bấm **`↵ Enter`**: Dán mục đang chọn.
-  * Bấm **`⌥ Option + P`**: Ghim / Bỏ ghim mục quan trọng lên đầu.
-  * Bấm **`⌥ Option + ⌫ Delete`**: Xóa mục khỏi lịch sử.
-  * Gõ chữ để tìm kiếm nhanh nội dung trong lịch sử.
-* **Bảo mật:** Tự động phát hiện và bỏ qua mật khẩu từ Keychain, 1Password, Bitwarden...
-
----
-
-### 🔋 5. Khóa Sạc Pin 80% & Sleep Guard (Thay thế AlDente Pro)
-Bảo vệ phần cứng tối đa, đặc biệt phù hợp cho các dòng MacBook cắm sạc liên tục:
-* **Khóa sạc ở 80% (SMC AC Bypass):** Ghi trực tiếp vào chip điều khiển nguồn Apple Silicon, ngắt dòng điện vào cell pin khi đạt 80%. Máy chuyển sang chạy điện củ sạc 100%, triệt tiêu nguy cơ phồng pin, chai pin.
-* **Nút Sạc Đầy (Top-Up 100%):** Bấm nút sạc đầy tạm thời khi chuẩn bị mang máy ra ngoài.
-* **Sleep Guard:** Tự động duy trì lệnh ngắt sạc khi gập máy và tự tắt Bluetooth để chống tụt pin qua đêm (0% hao hụt pin).
-
----
-
-### 🖥️ 6. Màn Hình Ngoài & Chỉnh Độ Sáng (Thay thế BetterDisplay)
-* **Chỉnh sáng màn hình ngoài bằng `F1 / F2`:** Bấm phím F1/F2 trên bàn phím Mac để tăng/giảm độ sáng màn hình rời thông qua chuẩn phần cứng DDC/CI.
-* **Ngắt mềm màn ngoài (Software Sleep):** Tắt tạm thời tín hiệu màn ngoài khi không dùng mà không cần rút dây cáp Type-C/HDMI.
-
----
-
-### ☕ 7. Chống Ngủ Màn Hình (Thay thế Amphetamine)
-* Nhấp vào biểu tượng ly cafe trên menu HyperMac để giữ màn hình luôn sáng khi đang render video, tải file nặng hoặc thuyết trình (`15 phút`, `30 phút`, `1 giờ`, `Vô hạn`).
-
----
-
-### 🖱️ 8. Mẹo Chuột: Mở Mission Control Siêu Nhanh
-* Nhấp đồng thời **Chuột Trái + Chuột Phải** (hoặc nhấn giữ chuột trái rồi click chuột phải) $\rightarrow$ HyperMac sẽ lập tức mở **Mission Control** mà không cần với tay lên bàn phím!
-
----
-
-### 🧹 9. Dọn Dẹp Rác Hệ Thống & Gỡ Cài Đặt Ứng Dụng (Thay thế CleanMyMac & AppCleaner)
-Tích hợp trực tiếp tại tab **Dọn dẹp** trên thanh điều khiển của HyperMac, chia thành 3 phân vùng chuyên sâu:
-* **✨ Dọn rác hệ thống (System Junk Cleaner):**
-  * Tự động quét song song đa luồng toàn bộ Bộ nhớ đệm (`~/Library/Caches`), Nhật ký lỗi (`~/Library/Logs`), Thùng rác (`~/.Trash`), và Dữ liệu rác Xcode (`DerivedData`).
-  * Sử dụng giải thuật C-level `du` đo đếm dung lượng siêu tốc, giải phóng hàng chục GB dung lượng SSD chỉ trong vài giây.
-  * Tích hợp dọn sạch Thùng rác qua cầu nối Finder AppleScript chuẩn xác, an toàn, không lo bị chặn quyền macOS.
-* **📦 Gỡ bỏ ứng dụng tận gốc (Smart App Uninstaller):**
-  * Liệt kê toàn bộ ứng dụng cài đặt trong `/Applications` sắp xếp theo dung lượng thực tế.
-  * Tự động truy quét và bóc tách mọi tệp tàn dư (*leftovers*) rải rác trong `Application Support` (kể cả thư mục lồng sâu 2 cấp của Google, Microsoft, Adobe...), `Caches`, `Preferences`, `Saved Application State`, `Containers`, `Group Containers`, `WebKit Data`, `HTTPStorages`.
-  * Cơ chế Thùng rác an toàn: Chuyển toàn bộ ứng dụng và tệp rác vào Thùng rác (`~/.Trash`) thay vì xóa vĩnh viễn (`rm -rf`), người dùng có thể khôi phục lại bất kỳ lúc nào nếu đổi ý.
-  * Tự động Fallback Finder: Nếu ứng dụng thuộc quyền sở hữu quản trị `root:wheel` (như OneDrive, Microsoft Office), app tự động ủy quyền qua Finder để gỡ bỏ thành công mà không báo lỗi.
-* **📂 Dò tìm tệp lớn & tệp cũ (Large Files Finder):**
-  * Tùy chọn lọc kích thước: `≥ 100MB`, `≥ 200MB`, `≥ 500MB`, `≥ 1GB` trong các thư mục dung lượng lớn (`Downloads`, `Movies`, `Documents`).
-  * Xem nhanh vị trí tệp trong Finder hoặc dọn ngay vào Thùng rác với một chạm.
-
----
-
-## ❓ CÂU HỎI THƯỜNG GẶP (FAQ)
-
-<details>
-<summary><b>1. Máy Mac chip Intel ("Chip I") có dùng được HyperMac không?</b></summary>
-
-> **Không hỗ trợ.** HyperMac được tối ưu chuyên sâu và chỉ hỗ trợ các dòng máy Mac chạy chip **Apple Silicon** (M1, M2, M3, M4...). Do ứng dụng khai thác trực tiếp tập lệnh kiến trúc ARM64, quản lý bypass sạc qua Apple Silicon SMC và đọc cảm biến nhiệt độ phần cứng đặc thù của dòng chip M, nên không thể chạy trên các đời máy Mac cũ dùng chip Intel.
-</details>
-
-<details>
-<summary><b>2. Dùng bàn phím cơ ngoài (Aula, Keychron, RK...) bấm F3 lại bị chuyển tab?</b></summary>
-
-> Hiện tượng này là do firmware của bàn phím cơ ngoài ở chế độ Windows tự động phát macro `Cmd+Tab` khi bấm F3.
-> 
-> **Cách xử lý:**
-> - Bấm **`Fn + F3`** để gửi tín hiệu F3 nguyên bản.
-> - Hoặc dùng phím tắt chuẩn macOS: **`Control + Mũi tên lên (⌃ + ↑)`** để mở Mission Control.
-> - Hoặc click đồng thời **Chuột Trái + Chuột Phải** để mở Mission Control bằng chuột.
-> </details>
-
-<details>
-<summary><b>3. Làm thế nào để HyperMac tự động chạy khi mở máy Mac?</b></summary>
-
-> Bạn chỉ cần mở bảng điều khiển HyperMac từ thanh Menu Bar ➔ chuyển sang tab **Phím tắt & Cửa sổ** ➔ Gạt bật mục **"Khởi động cùng macOS"**.
-> 
-> HyperMac sử dụng dịch vụ nền `SMAppService` chính thức của Apple (hỗ trợ macOS 13, 14, 15+) kèm cơ chế dự phòng `System Events`, tự động kích hoạt ngay khi bạn đăng nhập vào máy mà không cần cấu hình thủ công.
-</details>
-
-<details>
-<summary><b>4. Cập nhật phiên bản mới như thế nào?</b></summary>
-
-> Bạn không cần tải lại thủ công! Chỉ cần bấm vào icon HyperMac trên Menu Bar ➔ Bấm nút **"Kiểm tra cập nhật"** ở chân trang. Khi có bản mới, app sẽ hiển thị nội dung cập nhật, tự tải về và nâng cấp 1-chạm trong 2 giây.
-</details>
-
-<details>
-<summary><b>5. Cập nhật xong thì mất quyền Trợ năng / phím tắt không chạy?</b></summary>
-
-> Đây là di chứng của kiểu ký **ad-hoc**: mỗi bản build có "danh tính" (cdhash) khác nhau nên macOS coi là app mới và vô hiệu hoá quyền cũ.
->
-> Từ **v1.6.0**, HyperMac được ký bằng **chứng chỉ cố định** và tự động phát hiện, khôi phục quyền Trợ năng sau mỗi lần cập nhật.
-</details>
-
----
-
-## 🛠️ Dành Cho Lập Trình Viên (Tự Biên Dịch Từ Mã Nguồn)
-
-Yêu cầu: macOS 14.0 trở lên, Xcode Command Line Tools.
+Cần Xcode hoặc Xcode Command Line Tools tương thích với SDK macOS. Ví dụ, để đóng gói đúng mã nguồn của v2.0.3:
 
 ```bash
-# 1. Clone mã nguồn
 git clone https://github.com/mrgoose000000-gif/HyperMac.git
 cd HyperMac
-
-# 2. Biên dịch và đóng gói tự động
-chmod +x build.sh
-./build.sh
+git switch --detach v2.0.3
+./build.sh --no-run --universal
 ```
 
----
+Gói build nằm trong `build/`. Tùy chọn `--no-run` chỉ đóng gói. Để biên dịch nhanh cho kiến trúc của máy đang dùng, có thể chạy `swift build -c release`.
 
-## 📝 Nhật Ký Phiên Bản (Changelog)
+## Nhật ký phiên bản
+
+### [v2.0.3]
+
+- Cho phép gán phím Sao chép và Dán, ví dụ `Ctrl+C` và `Ctrl+V`, song song với `⌘C` và `⌘V`.
+- Mở Ngăn kéo Menu Bar bằng phím tắt tùy chỉnh, mặc định là `⌥⌘B`. Ngăn kéo không còn biểu tượng riêng trên thanh menu.
 
 ### [v2.0.2]
 
@@ -235,7 +100,7 @@ chmod +x build.sh
 
 - HyperMac trở lại mã nguồn mở và miễn phí cho tất cả. Bỏ kích hoạt, thời hạn dùng thử và thanh toán trong ứng dụng.
 - Nút Donate đã trở lại để mọi người có thể ủng hộ tự nguyện.
-- Đã mua bản v2.0.0? Mở HyperMac → Hoàn tiền để xem và sao chép mã bản quyền đã lưu trên máy. Điền mã vào biểu mẫu do tác giả thông báo.
+- Đã mua bản v2.0.0? Mở HyperMac → Hoàn tiền để xem và sao chép mã bản quyền đã lưu trên máy. Bấm **Điền link hoàn tiền** để mở biểu mẫu đã gắn trong app.
 
 ### [v1.9.8] — 2026-11-15
 - **🖥️ Chỉnh Độ Phân Giải & Tần Số Quét Từng Màn Hình (Resolution & Refresh Rate):**
@@ -246,7 +111,7 @@ chmod +x build.sh
   - Tự động phát hiện xung đột phím bấm, hỗ trợ 1-click khôi phục phím tắt mặc định (`Reset to Defaults`), lưu trữ an toàn trong `UserDefaults`.
 - **📸 Bộ Công Cụ Chú Thích & Che Mờ Ảnh Chụp Màn Hình (Text & Blur Tools):**
   - **Chèn văn bản (Text Tool):** Gõ chữ trực tiếp lên ảnh chụp màn hình, hỗ trợ mượt mà bộ gõ Tiếng Việt (Telex, VNI), tự do đổi màu sắc và cỡ chữ.
-  - **Làm mờ thông tin nhạy cảm (Blur / Pixelate Tool):** Khoanh vùng làm mờ tức thì mật khẩu, mã OTP, số thẻ, token riêng tư trước khi chia sẻ.
+  - **Làm mờ kiểu pixel (Pixelate):** Khoanh vùng chi tiết cần làm mờ trên ảnh.
   - **Hoàn tác đa tầng & Xuất Retina:** Hỗ trợ hoàn tác `⌘Z` từng thao tác; bộ render `ScreenshotAnnotationRenderer` giữ trọn độ nét Retina 2x/3x nguyên bản pixel-perfect.
 - **🌐 Màn Hình Ảo Siêu Rộng Ultrawide 21:9 & Chuẩn Hóa Tỉ Lệ:**
   - Bổ sung các độ phân giải màn ảo Ultrawide `2560×1080` và `3440×1440` mở rộng không gian làm việc.
@@ -257,7 +122,7 @@ chmod +x build.sh
 - **🚨 Phím Tắt Khẩn Cấp Bật Riêng Màn Hình Chính (`⌃⌥⌘1`):**
   - Cứu hộ Ghost Mode: Khi tắt hết màn hình thật để dùng màn ảo từ xa (AnyDesk/Moonlight), bấm `⌃⌥⌘1` (`Control + Option + Command + 1`) để bật sáng lại riêng màn hình chính ngay lập tức, không lo kẹt màn đen.
 - **🔋 Sửa Lỗi Giới Hạn Sạc Pin 90%:**
-  - Khắc phục triệt để lỗi cấu hình gây kẹt hoặc nhảy mức sạc khi chọn mức 90%, đồng bộ chuẩn xác với Apple `pmset -g battlimit` và khóa SMC `CHLT`.
+  - Cập nhật xử lý ngưỡng 90%. Khả năng thực thi giới hạn còn tùy máy.
 
 ### [v1.9.7] — 2026-11-11
 - **🛠️ Sửa triệt để lỗi hiện hộp thoại cài Command Line Developer Tools ("swift"):**
@@ -266,7 +131,7 @@ chmod +x build.sh
   - Chuyển helper `com.opensource.hypermac.power` và `com.opensource.hypermac.smc` vào `/Library/PrivilegedHelperTools` (`root:wheel 755`), thay thế cho `/usr/local/bin/` cũ.
   - Siết chặt rule `/etc/sudoers.d/hypermac_power` chỉ cấp quyền cho **đúng user cài đặt** (kiểm tra cú pháp qua `visudo -cf`), tự động dọn dẹp rule `ALL ALL` và file helper cũ ở `/usr/local/bin`.
   - Cố định `PATH`, xác minh chủ sở hữu `root` (`stat -f %u == 0`, không theo symlink) cho `smc`, kiểm tra chặt số nguyên `20...100` trước khi tính toán `$(( ))` ở `charge-off`/`charge-on` và `0...3` ở `fan-info`, bỏ tìm tài nguyên trong thư mục làm việc hiện tại, và stage an toàn qua thư mục tạm riêng `0700`.
-- **🔋 Tối ưu mạnh Energy Impact & giảm hao pin ngầm (~0.0 POWER khi chạy nền):**
+- **🔋 Giảm số lần kiểm tra pin và ghi SMC khi chạy nền:**
   - Đọc khóa SMC khóa sạc trực tiếp trong tiến trình app (`AppleSMCClient` dùng chung có `NSLock` + reconnect) thay cho gọi `sudo status` mỗi 3,5 giây; bỏ ép ghi `sudo charge-off` mỗi 25s; tự nhả *App Nap* khi dùng pin hoặc đã khóa sạc xong; dừng timer kiểm tra pin khi rút sạc (`0 wakeup`); gắn cơ chế tiết kiệm theo vòng đời Popover cho `ThermalManager`, `FanManager`, `PermissionsManager` và `DisplayManager`; tối ưu `ClipboardManager` (`1,5s` + `scheduleQuickCheck()` khi bấm `⌘C`/`⌘X`).
 - **🎨 Giữ chuẩn màu ColorSync, Clipboard 5K mượt & Lọc cảm biến M1–M5 (Tích hợp từ PR #6 của [@thaupc](https://github.com/thaupc)):**
   - Chụp và nhân bảng gamma gốc khi chỉnh sáng màn ngoài (`min 15%`) giữ nguyên hiệu chỉnh màu ColorSync, tự khôi phục ColorSync khi thoát nếu HyperMac từng chỉnh sáng.
@@ -288,16 +153,16 @@ chmod +x build.sh
   - Làm mượt nhẹ (EMA) để số không nhảy giật khi một nhân vừa thức dậy vài mili-giây.
 
 ### [v1.9.5] — 2026-11-09
-- **🔋 Kiến trúc Khóa Sạc Kép (Dual-Layer Charge Lock) cho toàn bộ dòng Mac chip M1–M5 (Air / Pro / Max / Ultra) & macOS 14 / 15 / 26:**
-  - Khắc phục triệt để tình trạng khóa sạc ở 80% nhưng pin vẫn tiếp tục sạc lên trên một số dòng MacBook Pro chạy macOS 15+.
-  - Kết hợp đồng thời **Lớp 1 — Trần sạc Firmware (`NativePowerUIClient` / `CHLT` / `bfD0` / `BCLM`)** và **Lớp 2 — Công tắc ngắt dòng sạc tức thời (`CHTE` / `CH0B` / `bfF0` qua `displaycontrol-power`)**.
-  - Khi pin dưới ngưỡng (ví dụ 75%), máy vẫn sạc bình thường nhưng vẫn giữ nguyên trần chặn 80% trong SMC Firmware để nếu gập màn hình đi ngủ (*Clamshell Sleep*), mạch sạc phần cứng tự dừng đúng ở 80%.
+- **🔋 Cải tiến giới hạn sạc trên Apple Silicon:**
+  - Điều chỉnh cách áp dụng giới hạn sạc trên một số MacBook Pro.
+  - Kết hợp PowerUI khi máy hỗ trợ và điều khiển sạc qua helper SMC.
+  - Ở máy hỗ trợ lưu giới hạn sạc trong phần cứng, máy có thể tiếp tục áp dụng ngưỡng khi ngủ.
   - Lắng nghe sự kiện nguồn thời gian thực (`IOPSNotificationCreateRunLoopSource`) kết hợp chống *App Nap*, tự động khóa lại ngay lập tức khi rút/cắm cáp sạc MagSafe hoặc màn hình USB-C PD (tránh hiện tượng SMC tự reset các thanh ghi `CHTE`/`CH0B` khi đổi nguồn).
   - Tự động nhận diện máy Mac để bàn (**Mac mini, Mac Studio, iMac, Mac Pro**) không có pin để ẩn gọn các cảnh báo không cần thiết.
 - **🌡️ Đọc nhiệt độ nhân CPU/GPU thật từ AppleSMC & Điều khiển đồng bộ đa quạt (PR #4 từ contributor [@dovantuit](https://github.com/dovantuit)):**
-  - Tích hợp `SMCTempReader` đọc trực tiếp các khóa cảm biến nhân `Tp*` (P-Core), `Te*` (E-Core), `Tf*` (nhân M3 series) và `Tg*` (GPU) từ `AppleSMC` — cho kết quả nhiệt độ nhân thực tế chuẩn xác 100% giống *Macs Fan Control* thay vì chỉ đọc nhiệt độ bề mặt PMU (~40°C).
+  - Tích hợp `SMCTempReader` đọc trực tiếp các khóa cảm biến nhân `Tp*` (P-Core), `Te*` (E-Core), `Tf*` (nhân M3 series) và `Tg*` (GPU) từ `AppleSMC` để hiển thị số liệu nhiệt độ từ các cảm biến hỗ trợ.
   - Hỗ trợ nhận diện tên dòng máy chính xác từ `IODeviceTree:/product` và bảng mã `hw.model` cho mọi thế hệ M1–M5.
-  - Nâng cấp `FanManager` đọc tốc độ quạt trực tiếp qua IOKit `AppleSMC` (0ms, không cần gọi tiến trình phụ) và điều khiển đồng bộ toàn bộ các quạt (`F0`, `F1`...) trên các dòng MacBook Pro 14"/16" và Mac Studio có 2 quạt tản nhiệt.
+  - Nâng cấp `FanManager` đọc tốc độ quạt trực tiếp qua IOKit `AppleSMC` trong tiến trình app và điều khiển đồng bộ toàn bộ các quạt (`F0`, `F1`...) trên các dòng MacBook Pro 14"/16" và Mac Studio có 2 quạt tản nhiệt.
 - **🖱️ Khắc phục triệt để lỗi kẹt phím chuột khi mở Mission Control (Chuột Trái + Chuột Phải):**
   - Khi bấm đồng thời Chuột Trái + Chuột Phải, sự kiện nhấn của phím đầu tiên đã lọt xuống ứng dụng đang mở trước đó vài mili-giây. Bản v1.9.5 tự động phát bù sự kiện nhả chuột (`postSyntheticMouseUp`) cho phím đầu tiên ngay trước khi kích hoạt Mission Control, kết hợp kiểm tra trạng thái nút vật lý (`CGEventSource.buttonState`) và chặn sự kiện kéo chuột thừa (`MouseDragged`), chấm dứt hoàn toàn hiện tượng kẹt chuột trái/phải sau khi mở Mission Control.
 - **🧠 Vá lỗ hổng rò rỉ bộ nhớ `IOHIDEvent` (Giảm ~28.7MB RAM rò rỉ):**
@@ -307,17 +172,17 @@ chmod +x build.sh
 
 ### [v1.9.4] — 2026-11-08
 - **🧠 Khắc phục triệt để lỗi Memory Leak CGEvent (PR #3 từ contributor thaupc):** Sửa lỗi retain không giải phóng trong Event Tap Callback của hệ thống khi lắng nghe phím tắt. Đổi toàn bộ sang `Unmanaged.passUnretained(event)`, giúp giải phóng ngay lập tức các sự kiện bàn phím/chuột.
-- **🚀 Tối ưu hoá bộ nhớ dài hạn:** Giữ mức tiêu hao RAM siêu nhẹ ổn định (~10–40MB) kể cả khi mở máy chạy liên tục nhiều tuần mà không bị phình bộ nhớ.
+- **🚀 Tối ưu hoá bộ nhớ dài hạn:** Giảm bộ nhớ sử dụng trong quá trình chạy lâu.
 - **🗄️ Kế thừa đầy đủ các nâng cấp Menu Bar Drawer và Notch Spacing Fix từ v1.9.3.**
 
 ### [v1.9.3] — 2026-11-08
 - **🗄️ Cải tiến Ngăn kéo Menu Bar (Menu Bar Drawer):** Tích hợp trực tiếp qua macOS Accessibility API (`AXUIElement`), cho phép mở menu thật của từng ứng dụng trên Menu Bar ngay cả khi bị màn hình tai thỏ (MacBook Notch) che khuất.
 - **🎯 Quản lý & Đồng bộ danh sách icon:** Tự động phát hiện và đồng bộ thứ tự ứng dụng trên thanh trạng thái theo thời gian thực, ghi nhớ cấu hình ứng dụng ổn định qua Bundle Identifier.
 - **🔍 Tìm kiếm & Phím tắt nhanh ⌥⌘B:** Mở khay ứng dụng menu bar tức thì từ bất kỳ đâu bằng phím tắt `⌥⌘B` (Option + Command + B), hỗ trợ ô tìm kiếm lọc ứng dụng nhanh chóng.
-- **⚙️ Tối ưu hoá hiệu năng & Giao diện Native:** Giao diện bảng ứng dụng mượt mà chuẩn Apple Human Interface Guidelines, tiêu thụ 0% CPU khi chạy nền, bộ nhớ RAM siêu nhẹ ~45MB.
+- **⚙️ Tối ưu hoá hiệu năng & Giao diện Native:** Điều chỉnh giao diện bảng ứng dụng và giảm công việc chạy nền.
 
 ### [v1.9.2] — 2026-11-08
-- **🗄️ Gom gọn Menu Bar (Menu Bar Hider):** Gom toàn bộ các biểu tượng ứng dụng trên thanh trạng thái vào một ô nhỏ, mở rộng/thu gọn tức thì chỉ với 1 click hoặc phím tắt `⌘⌥B`, hỗ trợ tự động ẩn sau 5s/10s, 0% CPU & siêu nhẹ chuẩn native Swift!
+- **🗄️ Gom gọn Menu Bar (Menu Bar Hider):** Gom toàn bộ các biểu tượng ứng dụng trên thanh trạng thái vào một ô nhỏ, mở rộng/thu gọn tức thì chỉ với 1 click hoặc phím tắt `⌘⌥B`, hỗ trợ tự động ẩn sau 5s/10s.
 - **🪟 Chuẩn hóa thứ tự Alt+Tab:** Đồng bộ 100% theo Z-order thời gian thực từ macOS WindowServer. Chuyển đổi qua lại giữa 2 cửa sổ gần nhất chính xác tuyệt đối, không còn bị nhảy lệch thứ tự khi chuyển tab nhanh.
 - **🔋 Khắc phục triệt để lỗi hỏi mật khẩu liên tục khi Khóa sạc 80%:** Loại bỏ vòng lặp gọi chéo giữa trình quản lý Pin và Quạt tản nhiệt. Tích hợp Deep Probe nhận diện Helper v2 đã cài đặt để không bao giờ hỏi lại mật khẩu thừa.
 - **🛡️ Hệ thống Quét Quyền Thực Tế (Deep Probe):** Bổ sung nút 'Quét lại quyền' và kiểm tra quyền thật (Accessibility, Ghi màn hình, Helper điều khiển phần cứng), hiển thị banner cảnh báo nổi bật màu cam nếu quyền bị thiếu hoặc bị bỏ qua.
@@ -328,7 +193,7 @@ chmod +x build.sh
 - **🔄 Fix lỗi Auto-Updater & Asset Release:** Trình cập nhật tự động chỉ nhận file ZIP, loại trừ nhầm file DMG, sửa lỗi hiển thị thừa ký tự 'vv' (`Có bản v1.9.1`) và gỡ bỏ file DMG khỏi release.
 
 ### [v1.9.0] — 2026-11-06
-- **🛡️ Fix khóa sạc 80% trên MacBook Pro Apple Silicon:** Tích hợp Apple Native PowerUI MCL và bộ key SMC firmware mới (`bfF0`/`bfD0`/`bfE0`), đảm bảo khóa sạc 80% chuẩn xác không bị nhảy lên 100%.
+- **🛡️ Fix khóa sạc 80% trên MacBook Pro Apple Silicon:** Tích hợp Apple Native PowerUI MCL và bộ key SMC firmware mới (`bfF0`/`bfD0`/`bfE0`), để áp dụng giới hạn sạc trên máy hỗ trợ.
 - **🖥️ Fix AltTab màn hình dọc:** Tự động co giãn 2 cột theo tỉ lệ màn hình, không còn bị cắt mép phải hay tràn badge tiêu đề.
 - **🌀 Điều khiển quạt tản nhiệt:** Thẻ chỉnh quạt dành cho MacBook Pro (`System` / `Medium` / `High` / Slider `RPM`) với cơ chế bảo vệ nhiệt độ thông minh.
 - **🎨 Giao diện mới:** Áp dụng `Theme.swift` tối giản, thanh lịch, chuẩn macOS hiện đại.
@@ -383,7 +248,7 @@ chmod +x build.sh
   * Phóng to kích thước thumbnail xem trước (260pt x 188pt), ảnh Retina sắc nét giúp nhìn rõ nội dung cửa sổ mà không cần nheo mắt.
   * Chuyển đổi từ bố cục 1 hàng duy nhất thành lưới nhiều hàng tự động cân đối (adaptive multi-row grid).
   * Hỗ trợ các phím mũi tên `↑↓←→` để duyệt linh hoạt qua các hàng và cột trong lưới.
-  * Sửa dứt điểm hiện tượng nhiều viền xanh bị kẹt khi chuyển đổi tab nhanh liên tục (loại bỏ LazyVGrid caching, chuyển sang layout đồng bộ 0ms).
+  * Sửa dứt điểm hiện tượng nhiều viền xanh bị kẹt khi chuyển đổi tab nhanh liên tục (thay đổi cách cập nhật bố cục).
 - **🖥️ Lọc cửa sổ theo màn hình hiện tại (AltTab Screen-Isolated Mode):**
   * Thêm tùy chọn "Chỉ hiện cửa sổ trên màn hình hiện tại".
   * Khi dùng 2 hoặc nhiều màn hình, AltTab sẽ chỉ hiển thị các cửa sổ đang nằm trên màn hình mà chuột đang đứng, kèm huy hiệu nhận biết `[ 🖥️ Màn hình này ]`.
@@ -453,11 +318,8 @@ HyperMac là dự án phần mềm mã nguồn mở hoàn toàn **miễn phí** 
 
 ---
 
-## 👤 Tác Giả & Bản Quyền (License)
-- **Copyright © 2026 Nguyễn Khắc Đại** ([@khacdai24](https://github.com/khacdai24) & [mrgoose000000-gif](https://github.com/mrgoose000000-gif)).
-- Phát hành miễn phí dưới giấy phép **[GNU General Public License v3.0 (GPLv3)](LICENSE)**.
-- **Quy định bắt buộc theo GPLv3:**
-  - Mọi bản fork, chỉnh sửa hoặc phân phối lại (kể cả khi đổi tên ứng dụng) **bắt buộc phải công khai toàn bộ mã nguồn** theo cùng giấy phép **GPLv3**.
-  - **Bắt buộc giữ nguyên** thông báo bản quyền tác giả gốc (`Copyright © 2026 Nguyễn Khắc Đại`), tệp `LICENSE`, thông báo pháp lý trong phần mềm/tài liệu, và **ghi chú rõ ràng mọi chỉnh sửa** kèm ngày tháng để phân biệt với bản gốc.
-  - Không được đóng nguồn (*closed-source*) hoặc áp thêm điều khoản hạn chế quyền tự do phần mềm của người dùng.
-- *Lưu ý chuyển đổi:* Giấy phép **GPLv3** có hiệu lực từ thời điểm chuyển đổi giấy phép trở về sau; các phiên bản cũ hơn (`v1.9.6` trở về trước) từng ghi nhãn MIT trên README vẫn tuân theo điều khoản tại thời điểm phát hành.
+## Tác giả và giấy phép
+
+Copyright © 2026 Nguyễn Khắc Đại ([khacdai24](https://github.com/khacdai24), [mrgoose000000-gif](https://github.com/mrgoose000000-gif)). Cảm ơn các bạn đã đóng góp cho HyperMac.
+
+Mã nguồn hiện tại được phát hành theo [GNU GPLv3](LICENSE). Bạn có thể sửa và dùng riêng. Nếu phân phối bản dựng hoặc bản chỉnh sửa, hãy giữ thông báo bản quyền, ghi rõ các thay đổi và cung cấp mã nguồn tương ứng theo điều kiện của giấy phép. Xem [GNU GPL FAQ](https://www.gnu.org/licenses/gpl-faq.html#GPLRequireSourcePostedPublic) để biết thêm.

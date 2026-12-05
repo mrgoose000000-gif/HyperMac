@@ -103,7 +103,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         AppAudioMixerManager.shared.teardownAllTapsSync()
         ClipboardManager.shared.flushPendingWritesSync()
-        MenuBarHiderManager.shared.removeStatusItem()
+        MenuBarHiderManager.shared.closeDrawer()
         VirtualDisplayManager.shared.destroyVirtualDisplay()
         FanManager.shared.restoreSystemSync()
         // Phục hồi đồng bộ công tắc sạc SMC khi thoát app (nhả CHTE/CH0B nhưng giữ trần CHLT nếu đang bật bảo vệ)

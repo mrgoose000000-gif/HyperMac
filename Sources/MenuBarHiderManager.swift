@@ -22,13 +22,13 @@ private struct RunningAppSnapshot: @unchecked Sendable {
 
 // Hallmark · native drawer · Theme tokens · pre-emit critique: P4 H4 E4 S5 R4 V4
 @MainActor
-public final class MenuBarHiderManager: NSObject, ObservableObject, NSPopoverDelegate {
+public final class MenuBarHiderManager: NSObject, ObservableObject, NSWindowDelegate {
     public static let shared = MenuBarHiderManager()
     @Published public var isEnabled: Bool {
         didSet {
             UserDefaults.standard.set(isEnabled, forKey: "HyperMac_MenuBarHider_Enabled")
             gIsMenuBarHiderEnabled = isEnabled
-            if isEnabled { setupStatusItem() } else { removeStatusItem() }
+            if !isEnabled { closeDrawer() }
         }
     }
     @Published public private(set) var isExpanded = false
@@ -40,8 +40,7 @@ public final class MenuBarHiderManager: NSObject, ObservableObject, NSPopoverDel
     @Published private(set) var preferences = MenuBarDrawerPreferences.load(from: .standard)
     private var workspaceObservers: [NSObjectProtocol] = []
     private var refreshWork: DispatchWorkItem?
-    private var statusItem: NSStatusItem?
-    private var popover: NSPopover?
+    private var panel: NSPanel?
     private var scanGeneration = 0
     private let worker = DispatchQueue(label: "com.hypermac.menubar.accessibility", qos: .userInitiated)
 
@@ -49,7 +48,6 @@ public final class MenuBarHiderManager: NSObject, ObservableObject, NSPopoverDel
         isEnabled = UserDefaults.standard.object(forKey: "HyperMac_MenuBarHider_Enabled") as? Bool ?? true
         super.init()
         gIsMenuBarHiderEnabled = isEnabled
-        if isEnabled { setupStatusItem() }
         let center = NSWorkspace.shared.notificationCenter
         for event in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
             workspaceObservers.append(center.addObserver(forName: event, object: nil, queue: .main) { [weak self] _ in
@@ -61,7 +59,7 @@ public final class MenuBarHiderManager: NSObject, ObservableObject, NSPopoverDel
     private func scheduleRefresh() {
         refreshWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            guard let self, self.isEnabled, self.popover?.isShown == true else { return }
+            guard let self, self.isEnabled, self.isExpanded else { return }
             self.refresh()
         }
         refreshWork = work
@@ -73,64 +71,46 @@ public final class MenuBarHiderManager: NSObject, ObservableObject, NSPopoverDel
         return preferences.sortedIDs(items.map(\.id)).compactMap { byID[$0] }
     }
 
-    public func setupStatusItem() {
-        guard statusItem == nil else { return }
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.autosaveName = "HyperMac_MenuBar_Drawer"
-        item.button?.image = NSImage(systemSymbolName: "tray", accessibilityDescription: tr("Mở ngăn kéo Menu Bar", "Open Menu Bar drawer"))
-        item.button?.image?.isTemplate = true
-        item.button?.toolTip = tr("Ngăn kéo Menu Bar", "Menu Bar drawer") + " · " + ShortcutManager.shared.primaryTitle(.menuBar)
-        NotificationCenter.default.addObserver(self, selector: #selector(refreshShortcutTooltip), name: .hypermacShortcutsChanged, object: nil)
-        item.button?.target = self
-        item.button?.action = #selector(toggleAction)
-        statusItem = item
-        // Read external menu items only when the drawer is opened.
-    }
-
-    @objc private func refreshShortcutTooltip() {
-        statusItem?.button?.toolTip = tr("Ngăn kéo Menu Bar", "Menu Bar drawer") + " · " + ShortcutManager.shared.primaryTitle(.menuBar)
-    }
-
-    public func removeStatusItem() {
-        NotificationCenter.default.removeObserver(self, name: .hypermacShortcutsChanged, object: nil)
-        refreshWork?.cancel()
-        popover?.performClose(nil)
-        popover = nil
-        scanGeneration += 1
-        isLoading = false
-        isExpanded = false
-        if let item = statusItem { NSStatusBar.system.removeStatusItem(item) }
-        statusItem = nil
-    }
-
-    public func setLicenseLocked(_ locked: Bool) {
-        if locked {
-            gIsMenuBarHiderEnabled = false
-            removeStatusItem()
-        } else if isEnabled {
-            gIsMenuBarHiderEnabled = true
-            setupStatusItem()
-        }
-    }
-
-    @objc private func toggleAction() { toggle() }
-
     public func toggle(refreshItems: Bool = true) {
-        guard isEnabled, let button = statusItem?.button else { return }
-        if let popover, popover.isShown { popover.performClose(nil); return }
-        let pop = NSPopover()
-        pop.behavior = .transient
-        pop.delegate = self
-        pop.contentSize = NSSize(width: 360, height: 420)
-        pop.contentViewController = NSHostingController(rootView: MenuBarDrawerView(manager: self))
-        popover = pop
+        guard isEnabled else { return }
+        if isExpanded {
+            closeDrawer()
+            return
+        }
+
+        let cursor = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(cursor) }) ?? NSScreen.main else { return }
+        let visible = screen.visibleFrame
+        let size = NSSize(width: 360, height: 420)
+        let origin = NSPoint(x: max(visible.minX, visible.maxX - size.width - 12),
+                             y: max(visible.minY, visible.maxY - size.height - 8))
+        let window = MenuBarDrawerPanel(contentRect: NSRect(origin: origin, size: size))
+        window.delegate = self
+        window.contentView = NSHostingView(rootView: MenuBarDrawerView(manager: self)
+            .background(Color(nsColor: .windowBackgroundColor))
+            .clipShape(RoundedRectangle(cornerRadius: Rad.md)))
+        panel = window
         isExpanded = true
         if refreshItems { searchText = "" }
-        pop.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        window.makeKeyAndOrderFront(nil)
         if refreshItems { refresh() }
     }
 
-    public func popoverDidClose(_ notification: Notification) { isExpanded = false }
+    func closeDrawer() {
+        refreshWork?.cancel()
+        refreshWork = nil
+        scanGeneration += 1
+        isLoading = false
+        isExpanded = false
+        let window = panel
+        panel = nil
+        window?.delegate = nil
+        window?.close()
+    }
+
+    public func windowDidResignKey(_ notification: Notification) {
+        if let window = notification.object as? NSWindow, window === panel { closeDrawer() }
+    }
 
     func openAccessibilitySettings() {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
@@ -230,7 +210,7 @@ public final class MenuBarHiderManager: NSObject, ObservableObject, NSPopoverDel
     }
 
     func open(_ item: MenuBarDrawerItem) {
-        popover?.performClose(nil)
+        closeDrawer()
         guard let element = item.element else {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
                 (NSApp.delegate as? AppDelegate)?.togglePopover()
@@ -248,16 +228,35 @@ public final class MenuBarHiderManager: NSObject, ObservableObject, NSPopoverDel
             guard result != .success && result != .cannotComplete else { return }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.isEnabled else { return }
-                if self.popover?.isShown != true { self.toggle() }
+                if !self.isExpanded { self.toggle() }
                 self.message = tr("Không mở được mục “\(item.name)”. Ứng dụng có thể đã thoát hoặc không hỗ trợ thao tác Accessibility.", "Could not open “\(item.name)”. The app may have quit or may not support Accessibility actions.")
             }
         }
     }
 }
 
+private final class MenuBarDrawerPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    init(contentRect: NSRect) {
+        super.init(contentRect: contentRect, styleMask: [.borderless, .nonactivatingPanel],
+                   backing: .buffered, defer: false)
+        isFloatingPanel = true
+        level = .floating
+        collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle]
+        isReleasedWhenClosed = false
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        hidesOnDeactivate = false
+    }
+}
+
 // Hallmark · compact native list · pre-emit critique: P4 H4 E4 S5 R5 V4
 private struct MenuBarDrawerView: View {
     @ObservedObject var manager: MenuBarHiderManager
+    @ObservedObject private var shortcuts = ShortcutManager.shared
 
     private var filteredItems: [MenuBarDrawerItem] {
         let query = manager.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -270,7 +269,7 @@ private struct MenuBarDrawerView: View {
                 Text(tr("Ngăn kéo Menu Bar", "Menu Bar drawer"))
                     .font(.system(size: FS.title, weight: .semibold))
                 Spacer()
-                Text("⌥⌘B").font(.system(size: FS.caption, design: .monospaced)).foregroundStyle(.secondary)
+                Text(shortcuts.primaryTitle(.menuBar)).font(.system(size: FS.caption, design: .monospaced)).foregroundStyle(.secondary)
                 Button { manager.refresh() } label: { Image(systemName: "arrow.clockwise") }
                     .buttonStyle(.borderless)
                     .disabled(manager.isLoading)
@@ -305,5 +304,6 @@ private struct MenuBarDrawerView: View {
         .font(.system(size: FS.body))
         .padding(14)
         .frame(width: 360, height: 420)
+        .onExitCommand { manager.closeDrawer() }
     }
 }
