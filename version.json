@@ -1,7 +1,7 @@
 {
-  "version": "2.0.3",
-  "name": "HyperMac v2.0.3",
-  "notes": "## HyperMac v2.0.3\n\n- **Tự gán phím Sao chép và Dán:** Vào **Phím tắt → Tự gán phím → Sao chép và dán**. Bấm `⌘C` hoặc `⌘V` để gán tổ hợp riêng, chẳng hạn `Ctrl+C` và `Ctrl+V`. Hai phím chuẩn của macOS vẫn dùng được song song. Khi gán `Ctrl+C` trong HyperMac, tổ hợp đó sẽ sao chép thay cho thao tác ngắt lệnh trong Terminal.\n- **Ngăn kéo Menu Bar:** Bỏ biểu tượng riêng trên thanh menu. Mở ngăn kéo bằng phím tắt `⌥⌘B` mặc định hoặc tổ hợp bạn đã gán trong HyperMac.\n\nBộ cài Universal 2 hỗ trợ Apple Silicon và Intel. HyperMac miễn phí và phát hành theo GPLv3.\n",
-  "download_url": "https://github.com/mrgoose000000-gif/HyperMac/releases/download/v2.0.3/HyperMac.zip",
-  "html_url": "https://github.com/mrgoose000000-gif/HyperMac/releases/tag/v2.0.3"
+  "version": "2.0.4",
+  "name": "HyperMac v2.0.4",
+  "notes": "## HyperMac v2.0.4\n\n- Sửa lỗi màn hình ngoài vẫn tối dù HyperMac báo độ sáng 100%.\n- Lấy mốc gamma từ profile ColorSync gốc của từng màn hình để tránh lấy nhầm mức sáng đã bị giảm. Hỗ trợ hiệu chỉnh màu dạng bảng và dạng công thức.\n- Hiển thị thông báo khi macOS từ chối chỉnh gamma và chỉ lưu mức sáng sau khi áp dụng thành công.\n\nBộ cài Universal 2 hỗ trợ Apple Silicon và Intel. HyperMac miễn phí và phát hành theo GPLv3.\n",
+  "download_url": "https://github.com/mrgoose000000-gif/HyperMac/releases/download/v2.0.4/HyperMac.zip",
+  "html_url": "https://github.com/mrgoose000000-gif/HyperMac/releases/tag/v2.0.4"
 }

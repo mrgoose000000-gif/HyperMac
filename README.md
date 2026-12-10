@@ -73,18 +73,24 @@ Biểu mẫu Google có thể yêu cầu đăng nhập. Chỉ gửi mã bản qu
 
 ## Tự biên dịch
 
-Cần Xcode hoặc Xcode Command Line Tools tương thích với SDK macOS. Ví dụ, để đóng gói đúng mã nguồn của v2.0.3:
+Cần Xcode hoặc Xcode Command Line Tools tương thích với SDK macOS. Ví dụ, để đóng gói đúng mã nguồn của v2.0.4:
 
 ```bash
 git clone https://github.com/mrgoose000000-gif/HyperMac.git
 cd HyperMac
-git switch --detach v2.0.3
+git switch --detach v2.0.4
 ./build.sh --no-run --universal
 ```
 
 Gói build nằm trong `build/`. Tùy chọn `--no-run` chỉ đóng gói. Để biên dịch nhanh cho kiến trúc của máy đang dùng, có thể chạy `swift build -c release`.
 
 ## Nhật ký phiên bản
+
+### [v2.0.4]
+
+- Sửa lỗi màn hình ngoài vẫn tối dù thanh độ sáng đã ở 100%.
+- Lấy mốc sáng từ profile ColorSync gốc của từng màn, giữ hiệu chỉnh màu dạng bảng và dạng công thức.
+- Báo lỗi khi macOS từ chối chỉnh gamma và chỉ lưu mức sáng đã áp dụng thành công.
 
 ### [v2.0.3]
 

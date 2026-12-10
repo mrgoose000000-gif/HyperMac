@@ -475,64 +475,50 @@ public class DisplayManager: ObservableObject {
 
     // MARK: - External Brightness via CoreGraphics Hardware Gamma LUT
 
-    /// Thấp hơn mức này màn gần như đen hẳn, người dùng dễ tưởng màn hỏng.
-    private static let minimumGammaBrightness = 0.15
+    /// Cache only unmodified ColorSync calibration, never the live dimmed table.
+    private var originalGamma: [CGDirectDisplayID: DisplayGammaTable] = [:]
 
-    /// Bảng gamma gốc của từng màn (theo profile ColorSync), chụp lần đầu khi chỉnh sáng.
-    private var originalGamma: [CGDirectDisplayID: (red: [CGGammaValue], green: [CGGammaValue], blue: [CGGammaValue])] = [:]
-
-    /// Chỉ khôi phục bảng gamma ColorSync khi HyperMac thực sự từng điều chỉnh độ sáng màn ngoài.
     public func restoreHardwareGammaIfNeeded() {
         guard !originalGamma.isEmpty else { return }
         originalGamma.removeAll()
         CGDisplayRestoreColorSyncSettings()
     }
 
-    /// Nhân bảng gamma gốc với hệ số sáng để giữ nguyên hiệu chỉnh màu ColorSync (thay vì ghi đè bằng đường thẳng).
-    private func setHardwareGamma(displayID: CGDirectDisplayID, brightness: Double) {
-        let original = originalGamma[displayID] ?? captureGamma(displayID)
-        originalGamma[displayID] = original
-
-        let factor = CGGammaValue(max(Self.minimumGammaBrightness, min(1.0, brightness)))
-        var red = original.red.map { $0 * factor }
-        var green = original.green.map { $0 * factor }
-        var blue = original.blue.map { $0 * factor }
-        _ = CGSetDisplayTransferByTable(displayID, UInt32(red.count), &red, &green, &blue)
-    }
-
-    private func captureGamma(_ displayID: CGDirectDisplayID) -> (red: [CGGammaValue], green: [CGGammaValue], blue: [CGGammaValue]) {
-        let capacity = max(Int(CGDisplayGammaTableCapacity(displayID)), 2)
-        var red = [CGGammaValue](repeating: 0, count: capacity)
-        var green = red, blue = red
-        var count: UInt32 = 0
-        if CGGetDisplayTransferByTable(displayID, UInt32(capacity), &red, &green, &blue, &count) == .success, count >= 2 {
-            let n = Int(count)
-            return (Array(red.prefix(n)), Array(green.prefix(n)), Array(blue.prefix(n)))
-        }
-        // Fallback tuyến tính nếu không đọc được bảng gamma hiện tại.
-        let ramp = (0..<256).map { CGGammaValue($0) / 255 }
-        return (ramp, ramp, ramp)
+    @discardableResult
+    private func setHardwareGamma(displayID: CGDirectDisplayID, brightness: Double) -> CGError {
+        // At 100%, reload the profile so a stale baseline cannot cap brightness.
+        let baseline = brightness >= 1
+            ? DisplayGammaTable.colorSync(for: displayID)
+            : originalGamma[displayID] ?? DisplayGammaTable.colorSync(for: displayID)
+        guard let baseline else { return .failure }
+        let result = baseline.scaled(to: brightness).apply(to: displayID)
+        if result == .success { originalGamma[displayID] = baseline }
+        return result
     }
 
     // MARK: - Unified Brightness Setter
 
     public func setBrightness(_ value: Double, for monitor: DisplayInfo) {
+        guard value.isFinite, let idx = monitors.firstIndex(where: { $0.id == monitor.id }) else { return }
         let clamped = max(0.0, min(1.0, value))
-        guard let idx = monitors.firstIndex(where: { $0.id == monitor.id }) else { return }
+        if monitors[idx].isConnected {
+            if monitor.isBuiltIn {
+                setBuiltInBrightness(displayID: monitor.id, value: Float(clamped))
+            } else {
+                let result = setHardwareGamma(displayID: monitor.id, brightness: clamped)
+                guard result == .success else {
+                    appLog("⚠️ External brightness failed for display \(monitor.id): \(result.rawValue)")
+                    alertMessage = tr("Không thể chỉnh độ sáng màn hình “\(monitor.name)” (mã lỗi: \(result.rawValue)).",
+                                      "Could not adjust brightness for “\(monitor.name)” (error: \(result.rawValue)).")
+                    showAlert = true
+                    return
+                }
+            }
+            appLog("💡 Setting brightness to \(Int(clamped * 100))% for '\(monitor.name)' (isBuiltIn: \(monitor.isBuiltIn))")
+        }
         monitors[idx].brightness = clamped
         brightnessCache[monitor.id] = clamped
         UserDefaults.standard.set(clamped, forKey: "brightness_\(monitor.id)")
-
-        // Only apply hardware changes if monitor is active
-        guard monitors[idx].isConnected else { return }
-
-        appLog("💡 Setting brightness to \(Int(clamped * 100))% for '\(monitor.name)' (isBuiltIn: \(monitor.isBuiltIn))")
-
-        if monitor.isBuiltIn {
-            setBuiltInBrightness(displayID: monitor.id, value: Float(clamped))
-        } else {
-            setHardwareGamma(displayID: monitor.id, brightness: clamped)
-        }
     }
 
     // MARK: - Keyboard F1 / F2 Brightness Handler
@@ -639,11 +625,7 @@ public class DisplayManager: ObservableObject {
         if shouldEnable {
             // Restore brightness on reconnect
             let saved = brightnessCache[targetID] ?? 0.8
-            if monitor.isBuiltIn {
-                setBuiltInBrightness(displayID: targetID, value: Float(saved))
-            } else {
-                setHardwareGamma(displayID: targetID, brightness: saved)
-            }
+            setBrightness(saved, for: monitors[idx])
         }
 
         // Refresh displays to sync with WindowServer desktop layout consolidation
