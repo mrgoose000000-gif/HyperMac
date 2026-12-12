@@ -1,7 +1,6 @@
 import Foundation
 import AppKit
 import CoreGraphics
-import CoreBluetooth
 import ApplicationServices
 import Combine
 
@@ -27,7 +26,6 @@ public class PermissionsManager: ObservableObject {
     @Published public var hasAccessibility: Bool = false
     @Published public var hasScreenCapture: Bool = false
     @Published public var hasSMCHelper: Bool = false
-    @Published public var hasBluetooth: Bool = false
 
     @Published public var isExpanded: Bool = false
     @Published public var isProbing: Bool = false
@@ -125,17 +123,6 @@ public class PermissionsManager: ObservableObject {
             self.hasSMCHelper = smcInstalled
         }
 
-        // 4. Bluetooth (Sleep Guard)
-        if #available(macOS 10.15, *) {
-            let btStatus = CBCentralManager.authorization
-            let btTrusted = (btStatus == .allowedAlways)
-            if self.hasBluetooth != btTrusted {
-                self.hasBluetooth = btTrusted
-            }
-        } else {
-            self.hasBluetooth = true
-        }
-
         // Auto-collapse when user has granted all required permissions for the first time
         if isFirstCheck {
             isFirstCheck = false
@@ -181,10 +168,6 @@ public class PermissionsManager: ObservableObject {
         }
     }
 
-    public func openBluetoothSettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth") {
-            NSWorkspace.shared.open(url)
-        }
-    }
+
 }
 

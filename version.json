@@ -1,7 +1,7 @@
 {
-  "version": "2.0.4",
-  "name": "HyperMac v2.0.4",
-  "notes": "## HyperMac v2.0.4\n\n- Sửa lỗi màn hình ngoài vẫn tối dù HyperMac báo độ sáng 100%.\n- Lấy mốc gamma từ profile ColorSync gốc của từng màn hình để tránh lấy nhầm mức sáng đã bị giảm. Hỗ trợ hiệu chỉnh màu dạng bảng và dạng công thức.\n- Hiển thị thông báo khi macOS từ chối chỉnh gamma và chỉ lưu mức sáng sau khi áp dụng thành công.\n\nBộ cài Universal 2 hỗ trợ Apple Silicon và Intel. HyperMac miễn phí và phát hành theo GPLv3.\n",
-  "download_url": "https://github.com/mrgoose000000-gif/HyperMac/releases/download/v2.0.4/HyperMac.zip",
-  "html_url": "https://github.com/mrgoose000000-gif/HyperMac/releases/tag/v2.0.4"
+  "version": "2.0.5",
+  "name": "HyperMac v2.0.5",
+  "notes": "## HyperMac v2.0.5\n\n- Gỡ tính năng tự tắt/bật Bluetooth khi máy ngủ/thức để tránh gián đoạn chuột, bàn phím và tai nghe.\n- Gỡ mục cài đặt, hướng dẫn cấp quyền và khai báo quyền Bluetooth khỏi ứng dụng.\n- Cập nhật Sleep Guard thành báo cáo thời gian ngủ và thay đổi mức pin.\n\nBộ cài Universal 2 hỗ trợ Apple Silicon và Intel. HyperMac miễn phí và phát hành theo GPLv3.\n",
+  "download_url": "https://github.com/mrgoose000000-gif/HyperMac/releases/download/v2.0.5/HyperMac.zip",
+  "html_url": "https://github.com/mrgoose000000-gif/HyperMac/releases/tag/v2.0.5"
 }

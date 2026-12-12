@@ -2314,9 +2314,9 @@ struct BatteryCardView: View {
             HStack(spacing: 8) {
                 Image(systemName: "moon").font(.system(size: FS.label)).foregroundStyle(.secondary).frame(width: 16)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(tr("Bảo vệ Sleep Guard khi gập máy", "Sleep Guard Clamshell Protection"))
+                    Text(tr("Báo cáo pin sau khi ngủ", "Battery report after sleep"))
                         .font(.system(size: FS.label, weight: .semibold))
-                    Text(tr("Chống Dark Wake và ngăn máy nóng ngầm trong balo", "Prevents Dark Wake & background heating in backpack"))
+                    Text(tr("Theo dõi thời gian ngủ và thay đổi mức pin", "Track sleep duration and battery level changes"))
                         .font(.system(size: FS.caption)).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -2331,26 +2331,8 @@ struct BatteryCardView: View {
 
             if batteryManager.isSleepGuardEnabled {
                 HStack(spacing: 8) {
-                    Image(systemName: "wave.3.forward").font(.system(size: FS.label)).foregroundStyle(.secondary).frame(width: 16)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(tr("Tự ngắt Bluetooth khi gập máy", "Auto-disconnect Bluetooth on lid close"))
-                            .font(.system(size: FS.label, weight: .semibold))
-                        Text(tr("AirPods/chuột không đánh thức máy ngầm qua đêm. Tự bật lại ngay khi mở máy.", "AirPods/mouse won't wake Mac overnight. Auto re-connects on lid open."))
-                            .font(.system(size: FS.caption)).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Toggle("", isOn: Binding<Bool>(
-                        get: { batteryManager.sleepGuardTurnOffBluetooth },
-                        set: { batteryManager.sleepGuardTurnOffBluetooth = $0 }
-                    ))
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                    .labelsHidden()
-                }
-
-                HStack(spacing: 8) {
                     Image(systemName: "lock.shield").font(.system(size: FS.label)).foregroundStyle(.secondary).frame(width: 16)
-                    Text(tr("Khóa SMC 80% được bảo lưu liên tục trong lúc ngủ và tái kích hoạt ngay khi mở màn hình.", "SMC 80% limit is preserved during sleep and reapplied on wake."))
+                    Text(tr("Giới hạn sạc đã đặt được áp dụng khi ngủ trên máy hỗ trợ.", "The configured charge limit is applied during sleep on supported Macs."))
                         .font(.system(size: FS.caption)).foregroundStyle(.secondary)
                 }
 

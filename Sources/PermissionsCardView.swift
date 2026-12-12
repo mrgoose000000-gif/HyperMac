@@ -189,24 +189,6 @@ public struct PermissionsCardView: View {
                             }
                         )
                     }
-
-                    // 4. Bluetooth (Sleep Guard) - Chỉ hiện trên MacBook có pin
-                    if BatteryManager.shared.hasBattery {
-                        let btStep = permissionsManager.needsSMCHelper ? 4 : 3
-                        permissionRow(
-                            title: tr("\(btStep). Quyền Bluetooth (Sleep Guard)", "\(btStep). Bluetooth (Sleep Guard)"),
-                            tag: tr("TIẾT KIỆM PIN", "BATTERY SAVER"),
-                            tagColor: .secondary,
-                            icon: "wave.3.forward.circle.fill",
-                            iconColor: .secondary,
-                            isGranted: permissionsManager.hasBluetooth,
-                            reason: tr("Tự động ngắt kết nối Bluetooth khi gập màn hình máy Mac để chống tụt pin qua đêm (0% hao hụt pin).", "Automatically turns off Bluetooth when lid is closed to eliminate overnight battery drain (0% loss)."),
-                            actionTitle: tr("Mở Cài đặt", "Open Settings"),
-                            action: {
-                                permissionsManager.openBluetoothSettings()
-                            }
-                        )
-                    }
                 }
                 .padding(.horizontal, 9)
                 .padding(.bottom, 9)

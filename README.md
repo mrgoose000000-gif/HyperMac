@@ -34,7 +34,6 @@ HyperMac hiển thị tình trạng cấp quyền trong tab **Màn hình**. Bạ
 | **Ghi màn hình (Screen Recording)** | Chụp màn hình, quét chữ từ ảnh chụp và xem trước cửa sổ trong AltTab. | AltTab vẫn có thể hiện biểu tượng ứng dụng. Chụp màn hình và OCR từ màn hình cần quyền này. |
 | **Ghi âm thanh hệ thống** | Chỉnh hoặc tắt âm thanh đầu ra của từng ứng dụng. | Bộ trộn âm lượng không điều chỉnh được âm thanh của ứng dụng. |
 | **Helper phần cứng (SMC)** | Điều khiển quạt và các chế độ giới hạn sạc cần ghi vào SMC. Cài helper cần xác thực quản trị. | Các chế độ cần helper không hoạt động. Khả năng giới hạn sạc qua hệ thống còn tùy máy. |
-| **Bluetooth** | Tùy chọn tự ngắt Bluetooth khi ngủ trong Sleep Guard. | Tùy chọn ngắt Bluetooth không hoạt động. |
 | **Tự động hóa (Automation)** | Một số thao tác của Dọn dẹp thông qua Finder. | Những thao tác cần Finder có thể không thực hiện được. |
 
 OCR chạy trên máy qua Apple Vision. Lịch sử clipboard được lưu và mã hóa cục bộ. HyperMac có thể kiểm tra bản mới trên GitHub khi khởi động. Bạn có thể tắt tùy chọn này trong mục **Cập nhật**. Từ v2.0.1, app không đồng bộ với dịch vụ cấp phép cũ.
@@ -73,18 +72,24 @@ Biểu mẫu Google có thể yêu cầu đăng nhập. Chỉ gửi mã bản qu
 
 ## Tự biên dịch
 
-Cần Xcode hoặc Xcode Command Line Tools tương thích với SDK macOS. Ví dụ, để đóng gói đúng mã nguồn của v2.0.4:
+Cần Xcode hoặc Xcode Command Line Tools tương thích với SDK macOS. Ví dụ, để đóng gói đúng mã nguồn của v2.0.5:
 
 ```bash
 git clone https://github.com/mrgoose000000-gif/HyperMac.git
 cd HyperMac
-git switch --detach v2.0.4
+git switch --detach v2.0.5
 ./build.sh --no-run --universal
 ```
 
 Gói build nằm trong `build/`. Tùy chọn `--no-run` chỉ đóng gói. Để biên dịch nhanh cho kiến trúc của máy đang dùng, có thể chạy `swift build -c release`.
 
 ## Nhật ký phiên bản
+
+### [v2.0.5]
+
+- Gỡ tính năng tự tắt/bật Bluetooth khi máy ngủ/thức.
+- Gỡ mục cài đặt và khai báo quyền Bluetooth.
+- Sleep Guard hiển thị báo cáo thời gian ngủ và thay đổi mức pin.
 
 ### [v2.0.4]
 
@@ -232,7 +237,7 @@ Gói build nằm trong `build/`. Tùy chọn `--no-run` chỉ đóng gói. Để
 ### [v1.8.0] — 2026-11-02
 - **🛡️ Trung tâm Cấp quyền phần mềm (Permissions Hub):**
   - Tích hợp thẻ quản lý quyền trực quan ngay đầu tab Màn hình.
-  - Tự động báo đỏ nhẹ khi hệ thống chưa đủ quyền; bấm mũi tên xổ xuống hiển thị chi tiết trạng thái, lý do cần cấp cho từng quyền (Trợ năng, Ghi màn hình, SMC Helper, Bluetooth Sleep Guard).
+  - Tự động báo đỏ nhẹ khi hệ thống chưa đủ quyền; bấm mũi tên xổ xuống hiển thị chi tiết trạng thái, lý do cần cấp cho từng quyền (Trợ năng, Ghi màn hình, SMC Helper).
   - Tích hợp các nút 1-chạm mở thẳng đúng trang Cài đặt tương ứng trong macOS System Settings, tự động chuyển màu xanh khi cấp đủ.
 - **☕ Chuyển Chống sleep màn hình sang tab Phím tắt:**
   - Di dời thẻ Caffeinate sang tab Phím tắt, nằm cạnh mục Khởi động cùng macOS để gom gọn các tiện ích hệ thống vào cùng một nơi.

@@ -257,17 +257,10 @@ public class BatteryManager: ObservableObject {
         }
     }
 
-    @Published public var sleepGuardTurnOffBluetooth: Bool = true {
-        didSet {
-            UserDefaults.standard.set(sleepGuardTurnOffBluetooth, forKey: "battery_sleep_guard_bt")
-        }
-    }
-
     @Published public var lastSleepReport: String = ""
 
     private var sleepDate: Date? = nil
     private var sleepBatteryLevel: Int = 0
-    private var wasBluetoothTurnedOffBySleepGuard: Bool = false
 
     // Calibration State Machine
     public enum CalibrationState: String, CaseIterable {
@@ -356,12 +349,6 @@ public class BatteryManager: ObservableObject {
             self.isSleepGuardEnabled = UserDefaults.standard.bool(forKey: "battery_sleep_guard_enabled")
         } else {
             self.isSleepGuardEnabled = true
-        }
-
-        if UserDefaults.standard.object(forKey: "battery_sleep_guard_bt") != nil {
-            self.sleepGuardTurnOffBluetooth = UserDefaults.standard.bool(forKey: "battery_sleep_guard_bt")
-        } else {
-            self.sleepGuardTurnOffBluetooth = true
         }
 
         self.lastSleepReport = UserDefaults.standard.string(forKey: "battery_last_sleep_report") ?? ""
@@ -480,7 +467,7 @@ public class BatteryManager: ObservableObject {
     }
 
     @objc private func handleWillSleep(_ notification: Notification) {
-        // 1. Always enforce battery charge limit before sleep (even if Sleep Guard BT feature is off)
+        // Apply the configured charge limit before sleep, independently of sleep reporting.
         if isProtectionEnabled && !isTopUpActive && calibrationState == .idle {
             if NativePowerUIClient.shared.isSupported && chargeLimit >= 80 {
                 _ = NativePowerUIClient.shared.setLimit(chargeLimit)
@@ -494,16 +481,10 @@ public class BatteryManager: ObservableObject {
             }
         }
 
-        // 2. Sleep Guard Bluetooth & drain tracking
+        // Record the sleep interval for the battery report.
         guard isSleepGuardEnabled else { return }
         self.sleepDate = Date()
         self.sleepBatteryLevel = self.currentLevel
-
-        // Turn off Bluetooth if configured to prevent phantom Dark Wake drain
-        if sleepGuardTurnOffBluetooth && BluetoothManager.shared.isAvailable && BluetoothManager.shared.isPowerOn {
-            self.wasBluetoothTurnedOffBySleepGuard = true
-            BluetoothManager.shared.isPowerOn = false
-        }
     }
 
     @objc private func handleDidWake(_ notification: Notification) {
@@ -513,14 +494,8 @@ public class BatteryManager: ObservableObject {
         checkSMCBypassStatus()
         evaluatePowerManagement()
 
-        // 2. Sleep Guard Bluetooth restoration & report
+        // Report the sleep interval and battery change.
         guard isSleepGuardEnabled else { return }
-
-        // Restore Bluetooth if previously turned off by Sleep Guard
-        if wasBluetoothTurnedOffBySleepGuard && BluetoothManager.shared.isAvailable {
-            BluetoothManager.shared.isPowerOn = true
-            wasBluetoothTurnedOffBySleepGuard = false
-        }
 
         // Calculate sleep duration & battery delta
         if let sDate = sleepDate {
@@ -536,14 +511,14 @@ public class BatteryManager: ObservableObject {
                 drainText = "Hao pin: \(abs(delta))% (\(sleepBatteryLevel)% ➔ \(currentLevel)%)"
             }
 
-            let report = "Gập máy \(hours)h\(mins)m • \(drainText) • SMC khóa an toàn"
+            let report = tr("Ngủ \(hours)h\(mins)m • \(drainText)", "Sleep \(hours)h\(mins)m • \(drainText)")
             self.lastSleepReport = report
             UserDefaults.standard.set(report, forKey: "battery_last_sleep_report")
 
             if isSmartAlertsEnabled {
                 sendNotification(
-                    title: "Sleep Guard: Báo cáo khi mở máy",
-                    body: "Máy đã nghỉ \(hours)h\(mins)m. \(drainText). Chế độ nguồn AC tiếp tục được bảo vệ!"
+                    title: tr("Báo cáo pin sau khi ngủ", "Battery report after sleep"),
+                    body: tr("Máy đã nghỉ \(hours)h\(mins)m. \(drainText).", "Mac slept for \(hours)h\(mins)m. \(drainText).")
                 )
             }
             self.sleepDate = nil
