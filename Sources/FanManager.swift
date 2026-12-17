@@ -205,11 +205,14 @@ public final class FanManager: ObservableObject {
                     case .applied:
                         self.mode = desired
                         self.targetRPM = min(max(rpm.rounded(), self.minRPM), self.maxRPM)
-                    case .restoredAfterFailure, .unsafeTemperature:
+                    case let .restoredAfterFailure(fan, reason):
                         self.mode = .system; self.targetRPM = 0
-                        self.safetyTripped = result == .unsafeTemperature
-                        self.errorMessage = tr("Không áp dụng được tốc độ an toàn; đã xác nhận quạt về Hệ thống.",
-                                               "Could not safely apply the speed; fans are confirmed under system control.")
+                        self.errorMessage = self.failureMessage(fan: fan, reason: reason)
+                    case .unsafeTemperature:
+                        self.mode = .system; self.targetRPM = 0
+                        self.safetyTripped = true
+                        self.errorMessage = tr("Nhiệt độ cao hoặc thiếu dữ liệu cảm biến. Đã trả quạt về Hệ thống.",
+                                               "High temperature or missing sensor data. Automatic control restored.")
                     case .unconfirmed, .unsafeTemperatureUnconfirmed:
                         self.mode = .unknown; self.targetRPM = 0; self.safetyTripped = true
                         self.errorMessage = self.unconfirmedMessage
@@ -221,6 +224,23 @@ public final class FanManager: ObservableObject {
         }
         pendingApply = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func failureMessage(fan: Int?, reason: FanWriteFailure) -> String {
+        let detail: String
+        switch reason {
+        case .modeWrite: detail = tr("Không ghi được chế độ thủ công", "Could not write manual mode")
+        case .modeRead: detail = tr("Không đọc được chế độ quạt", "Could not read fan mode")
+        case .modeIgnored: detail = tr("Quạt không chuyển sang chế độ thủ công", "Fan did not enter manual mode")
+        case .testMode: detail = tr("Không bật được chế độ điều khiển SMC", "Could not enable SMC fan control")
+        case .targetWrite: detail = tr("Không ghi được tốc độ", "Could not write fan speed")
+        case .targetFormat: detail = tr("Không đọc được định dạng tốc độ", "Unsupported or unreadable speed format")
+        case .range: detail = tr("Giới hạn tốc độ không hợp lệ", "Invalid speed limits")
+        case .verification: detail = tr("Không xác nhận được chế độ hoặc tốc độ đã đặt", "Could not verify fan mode or target")
+        case .helper: detail = tr("Helper không hoàn tất lệnh", "Helper command failed")
+        }
+        let channel = fan.map { " (F\($0))" } ?? ""
+        return detail + channel + tr(". Đã trả quạt về Hệ thống.", ". Automatic control restored.")
     }
 
     private var unconfirmedMessage: String {
@@ -236,7 +256,7 @@ public final class FanManager: ObservableObject {
     }
     public func installHelperIfNeeded() {
         guard !isHelperReady else { return }
-        BatteryManager.shared.installHelper { [weak self] _ in
+        BatteryManager.shared.installHelper(enableBatteryProtection: false) { [weak self] _ in
             Task { @MainActor in self?.refreshHardware(restore: true) }
         }
     }

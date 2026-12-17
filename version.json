@@ -1,7 +1,7 @@
 {
-  "version": "2.0.5",
-  "name": "HyperMac v2.0.5",
-  "notes": "## HyperMac v2.0.5\n\n- Gỡ tính năng tự tắt/bật Bluetooth khi máy ngủ/thức để tránh gián đoạn chuột, bàn phím và tai nghe.\n- Gỡ mục cài đặt, hướng dẫn cấp quyền và khai báo quyền Bluetooth khỏi ứng dụng.\n- Cập nhật Sleep Guard thành báo cáo thời gian ngủ và thay đổi mức pin.\n\nBộ cài Universal 2 hỗ trợ Apple Silicon và Intel. HyperMac miễn phí và phát hành theo GPLv3.\n",
-  "download_url": "https://github.com/mrgoose000000-gif/HyperMac/releases/download/v2.0.5/HyperMac.zip",
-  "html_url": "https://github.com/mrgoose000000-gif/HyperMac/releases/tag/v2.0.5"
+  "version": "2.0.6",
+  "name": "HyperMac v2.0.6",
+  "notes": "## HyperMac v2.0.6\n\n- Sửa lỗi chuyển quạt sang chế độ thủ công khi bộ điều khiển SMC phản hồi chậm hoặc bỏ qua lệnh đầu tiên. HyperMac xác nhận chế độ trước khi đặt tốc độ và trả các quạt về Hệ thống nếu không áp dụng được.\n- Thông báo lỗi cho biết quạt nào gặp sự cố và bước nào thất bại. Cập nhật helper từ mục Quạt giữ nguyên lựa chọn bảo vệ pin.\n- Sửa lỗi Safari có thể không hiện trong danh sách âm lượng từng ứng dụng khi âm thanh phát qua WebKit.\n\n**Nếu dùng điều khiển quạt**, vào **Phần cứng → Nhiệt độ & Cảm biến → Quạt**, bấm **Cài/cập nhật helper** và xác nhận quyền quản trị một lần để dùng helper v6. Nếu đang chạy ứng dụng điều khiển quạt khác, hãy trả quạt về tự động và thoát ứng dụng đó trước khi thử.\n\nBản sửa quạt đã qua kiểm thử mô phỏng, đang chờ xác nhận thực tế trên M1 Pro và M1 Max.\n\nBộ cài Universal 2 hỗ trợ Apple Silicon và Intel, macOS 14 trở lên. Chỉnh âm lượng từng ứng dụng cần macOS 14.2 trở lên. HyperMac miễn phí và phát hành theo GPLv3.\n",
+  "download_url": "https://github.com/mrgoose000000-gif/HyperMac/releases/download/v2.0.6/HyperMac.zip",
+  "html_url": "https://github.com/mrgoose000000-gif/HyperMac/releases/tag/v2.0.6"
 }

@@ -1256,7 +1256,7 @@ public class BatteryManager: ObservableObject {
         }
     }
 
-    public func installHelper(completion: ((Bool) -> Void)? = nil) {
+    public func installHelper(enableBatteryProtection: Bool = true, completion: ((Bool) -> Void)? = nil) {
         guard !isInstallingHelper else { return }
         isInstallingHelper = true
 
@@ -1367,7 +1367,7 @@ public class BatteryManager: ObservableObject {
                 self.isInstallingHelper = false
                 self.helperVersion = ver
                 self.isHelperInstalled = success
-                if success {
+                if success && enableBatteryProtection {
                     self.isProtectionEnabled = true
                     self.checkSMCBypassStatus()
                     self.evaluatePowerManagement()

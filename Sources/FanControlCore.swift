@@ -46,11 +46,21 @@ struct FanThermalSample: Sendable {
     }
 }
 
+enum FanWriteFailure: String, Error, Sendable {
+    case modeWrite = "mode_write"
+    case modeRead = "mode_read"
+    case modeIgnored = "mode_ignored"
+    case targetWrite = "target_write"
+    case targetFormat = "target_format"
+    case testMode = "test_mode"
+    case range, verification, helper
+}
+
 protocol FanHardware: Sendable {
     func channels() -> [FanChannel]
     func helperVersion() -> Int
     func temperature() -> FanThermalSample?
-    func setRPM(_ rpm: Int, fan: Int) -> Bool
+    func setRPM(_ rpm: Int, fan: Int) -> Result<Void, FanWriteFailure>
     func restoreAuto(fan: Int) -> Bool
     func autoIsConfirmed(fans: [Int]) -> Bool
 }
@@ -58,7 +68,7 @@ protocol FanHardware: Sendable {
 enum FanOperationResult: Equatable {
     case applied
     case automatic
-    case restoredAfterFailure
+    case restoredAfterFailure(fan: Int?, reason: FanWriteFailure)
     case unconfirmed
     case unsafeTemperature
     case unsafeTemperatureUnconfirmed
@@ -94,11 +104,11 @@ final class FanControlCore: @unchecked Sendable {
     func apply(ratio: Double, channels: [FanChannel], token: UInt64) -> FanOperationResult {
         guard isCurrent(token) else { return .superseded }
         let ids = channels.map(\.id)
-        func fail(unsafe: Bool = false) -> FanOperationResult {
+        func fail(unsafe: Bool = false, fan: Int? = nil, reason: FanWriteFailure = .range) -> FanOperationResult {
             let restored = restore(fans: ids)
             if !isCurrent(token) { return .superseded }
             return unsafe ? (restored ? .unsafeTemperature : .unsafeTemperatureUnconfirmed)
-                : (restored ? .restoredAfterFailure : .unconfirmed)
+                : (restored ? .restoredAfterFailure(fan: fan, reason: reason) : .unconfirmed)
         }
         guard !channels.isEmpty, channels.allSatisfy(\.hasValidRange), ratio.isFinite else { return fail() }
         guard let sample = hardware.temperature(), sample.isFresh(at: ProcessInfo.processInfo.systemUptime), sample.peak < 90 else {
@@ -110,21 +120,25 @@ final class FanControlCore: @unchecked Sendable {
             guard let sample = hardware.temperature(), sample.isFresh(at: ProcessInfo.processInfo.systemUptime), sample.peak < 90 else {
                 return fail(unsafe: true)
             }
-            guard hardware.setRPM(target, fan: channel.id) else { return fail() }
+            if case let .failure(reason) = hardware.setRPM(target, fan: channel.id) {
+                return fail(fan: channel.id, reason: reason)
+            }
         }
         // Verify all channels on the same queue. No old delayed callback can affect a newer command.
+        var unverifiedFan: Int?
         for attempt in 0..<attempts {
             guard isCurrent(token) else { _ = restore(fans: ids); return .superseded }
             guard let sample = hardware.temperature(), sample.isFresh(at: ProcessInfo.processInfo.systemUptime), sample.peak < 90 else {
                 return fail(unsafe: true)
             }
             let actual = hardware.channels()
-            if zip(channels, targets).allSatisfy({ channel, target in
-                actual.contains { $0.id == channel.id && $0.manual == true &&
+            unverifiedFan = zip(channels, targets).first { channel, target in
+                !actual.contains { $0.id == channel.id && $0.manual == true &&
                     $0.target.map { abs($0 - Double(target)) <= 5 } == true }
-            }) { return .applied }
+            }?.0.id
+            if unverifiedFan == nil { return .applied }
             if attempt + 1 < attempts { pause() }
         }
-        return fail()
+        return fail(fan: unverifiedFan, reason: .verification)
     }
 }

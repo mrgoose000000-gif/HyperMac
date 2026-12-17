@@ -101,9 +101,18 @@ final class SMCFanHardware: FanHardware, @unchecked Sendable {
         return Int(result.text[range.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
     }
     func temperature() -> FanThermalSample? { thermal.sample() }
-    func setRPM(_ rpm: Int, fan: Int) -> Bool {
-        let result = runner.run(arguments: ["fan-set", String(fan), String(rpm)])
-        return result.success && result.text.contains("FAN_SET_OK")
+    static func setResult(_ result: (text: String, success: Bool), fan: Int) -> Result<Void, FanWriteFailure> {
+        let lines = result.text.split(whereSeparator: \.isNewline)
+        if result.success && lines.contains("FAN_SET_OK") { return .success(()) }
+        let prefix = "FAN_SET_ERROR \(fan) "
+        if let line = lines.first(where: { $0.hasPrefix(prefix) }),
+           let reason = FanWriteFailure(rawValue: String(line.dropFirst(prefix.count))) {
+            return .failure(reason)
+        }
+        return .failure(.helper)
+    }
+    func setRPM(_ rpm: Int, fan: Int) -> Result<Void, FanWriteFailure> {
+        Self.setResult(runner.run(arguments: ["fan-set", String(fan), String(rpm)]), fan: fan)
     }
     func restoreAuto(fan: Int) -> Bool {
         let result = runner.run(arguments: ["fan-auto", String(fan)])

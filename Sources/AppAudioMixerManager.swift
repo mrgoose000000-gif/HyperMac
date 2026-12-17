@@ -520,25 +520,18 @@ private enum CoreAudioHelpers {
         return pid_t(info.pbi_ppid)
     }
 
-    /// Walks up the process tree (max 4 hops) so helper processes (e.g., Chrome Audio Helper, WebKit GPU)
-    /// resolve cleanly to their user-facing parent application.
+    /// XPC helpers such as WebKit GPU are parented by launchd. Their responsible
+    /// process identifies the hosting app; the parent tree alone cannot do so.
     static func resolveOwningApplication(pid: pid_t) -> NSRunningApplication? {
-        var current = pid
-        var fallback: NSRunningApplication?
-        for _ in 0..<5 {
-            guard current > 1 else { break }
-            if let app = NSRunningApplication(processIdentifier: current) {
-                if fallback == nil { fallback = app }
-                if app.activationPolicy == .regular {
-                    return app
-                }
-            }
-            let parent = parentPID(of: current)
-            if parent <= 1 || parent == current { break }
-            current = parent
-        }
-        return fallback
+        guard let ownerPID = AudioApplicationResolver.owningApplicationPID(
+            for: pid,
+            isRegularApplication: { NSRunningApplication(processIdentifier: $0)?.activationPolicy == .regular },
+            parentPID: parentPID(of:),
+            responsiblePID: AudioApplicationResolver.systemResponsiblePID
+        ) else { return nil }
+        return NSRunningApplication(processIdentifier: ownerPID)
     }
+
 }
 
 // MARK: - App Audio Mixer Manager

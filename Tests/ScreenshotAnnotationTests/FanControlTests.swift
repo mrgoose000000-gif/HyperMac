@@ -23,15 +23,15 @@ private final class MockFans: FanHardware, @unchecked Sendable {
     func temperature() -> FanThermalSample? {
         noTemperature ? nil : .init(peak: peak, timestamp: ProcessInfo.processInfo.systemUptime - age)
     }
-    func setRPM(_ rpm: Int, fan: Int) -> Bool {
+    func setRPM(_ rpm: Int, fan: Int) -> Result<Void, FanWriteFailure> {
         onSet?(fan)
         lock.lock(); defer { lock.unlock() }
         events.append("set/\(fan)/\(rpm)")
-        guard let i = fans.firstIndex(where: { $0.id == fan }) else { return false }
+        guard let i = fans.firstIndex(where: { $0.id == fan }) else { return .failure(.helper) }
         fans[i].manual = true // Simulate mode write succeeding before target write fails.
-        if failSetID == fan { return false }
+        if failSetID == fan { return .failure(.targetWrite) }
         if ignoreTargetID != fan { fans[i].target = Double(rpm) }
-        return true
+        return .success(())
     }
     func restoreAuto(fan: Int) -> Bool {
         lock.lock(); defer { lock.unlock() }
@@ -65,7 +65,7 @@ struct FanControlTests {
         for id in [0, 1] {
             let hw = MockFans(); hw.failSetID = id
             let core = FanControlCore(hardware: hw, attempts: 1, pause: {})
-            #expect(core.apply(ratio: 0.5, channels: hw.channels(), token: core.begin()) == .restoredAfterFailure)
+            #expect(core.apply(ratio: 0.5, channels: hw.channels(), token: core.begin()) == .restoredAfterFailure(fan: id, reason: .targetWrite))
             #expect(hw.channels().allSatisfy { $0.manual == false })
             #expect(hw.events.contains("auto/0") && hw.events.contains("auto/1"))
         }
@@ -80,7 +80,7 @@ struct FanControlTests {
     @Test func verifiesSecondFanEvenWhenFirstIsCorrect() {
         let hw = MockFans(); hw.ignoreTargetID = 1
         let core = FanControlCore(hardware: hw, attempts: 1, pause: {})
-        #expect(core.apply(ratio: 0.5, channels: hw.channels(), token: core.begin()) == .restoredAfterFailure)
+        #expect(core.apply(ratio: 0.5, channels: hw.channels(), token: core.begin()) == .restoredAfterFailure(fan: 1, reason: .verification))
         #expect(hw.channels().allSatisfy { $0.manual == false })
     }
     @Test func rawHeatMissingAndStaleSamplesBlockManualWrites() {
@@ -149,7 +149,7 @@ struct FanControlTests {
     @MainActor private func ready(_ hw: MockFans) async throws -> FanManager {
         let manager = FanManager(hardware: hw, start: false)
         manager.checkHelper()
-        try await wait { manager.fanCount == hw.channels().count && (manager.isHelperReady || hw.version < 4) }
+        try await wait { manager.fanCount == hw.channels().count && (manager.isHelperReady || hw.version < PrivilegedHelper.requiredFanVersion) }
         return manager
     }
     @Test @MainActor func latestSpeedSurvivesOlderVerificationAndSystemStopsTimer() async throws {
@@ -245,7 +245,7 @@ struct FanControlTests {
     }
 
     @Test @MainActor func oldHelperBlocksManualAndFanlessHasNoTimer() async throws {
-        let hw = MockFans(); hw.version = 3
+        let hw = MockFans(); hw.version = 5
         let manager = try await ready(hw)
         manager.selectHigh()
         #expect(!manager.isHelperReady)

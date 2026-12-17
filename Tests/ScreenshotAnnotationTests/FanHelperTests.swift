@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+@testable import HyperMac
 
 struct FanHelperTests {
     private func run(_ args: [String], environment: [String: String] = [:]) throws -> (Int32, String, String, [String]) {
@@ -26,7 +27,14 @@ struct FanHelperTests {
               F0Mx) TYPE='flt '; VALUE=6000;;
               F1Mx) TYPE='flt '; VALUE=7000;;
               F0Tg|F1Tg) TYPE="${TARGET_TYPE:-flt }"; VALUE=3000;;
-              F0Md|F1Md) VALUE=$(cat "$FAN_TEST_DIR/$K");;
+              Ftst) [ -f "$FAN_TEST_DIR/Ftst" ] || { echo "$K [no data]"; exit 1; }; VALUE=$(cat "$FAN_TEST_DIR/$K");;
+              F0Md|F1Md)
+                if [ -f "$FAN_TEST_DIR/$K.pending" ]; then
+                    rm "$FAN_TEST_DIR/$K.pending"
+                    echo "$K [no data]"; exit 1
+                fi
+                if [ -f "$FAN_TEST_DIR/$K.failed" ]; then echo "$K [no data]"; exit 1; fi
+                VALUE=$(cat "$FAN_TEST_DIR/$K");;
               *) echo "$K no data"; exit 1;;
             esac
             printf '  %s  [%s]  %s (bytes 00)\n' "$K" "$TYPE" "$VALUE"
@@ -37,15 +45,32 @@ struct FanHelperTests {
             [ "${FAIL_ALL_WRITES:-0}" = 0 ] || exit 1
             if [ "$4" = 00 ] && [ "$K" = "${FAIL_AUTO:-none}" ]; then exit 1; fi
             if [ "$K" = "${FAIL_TARGET:-none}" ]; then exit 1; fi
-            case "$K" in F0Md|F1Md) echo "$((16#$4))" > "$FAN_TEST_DIR/$K";; esac
+            if [ "$K" = "$DELAY_KEY" ] && [ "$4" = 01 ]; then
+                count=$(grep -c "^$K:01$" "$FAN_TEST_DIR/writes")
+                if [ "$count" -le "$DELAY_WRITES" ]; then
+                    case "$BEHAVIOR" in
+                        ignored) exit 0;;
+                        rejected) exit 1;;
+                        delayed_read) touch "$FAN_TEST_DIR/$K.pending";;
+                        unreadable) touch "$FAN_TEST_DIR/$K.failed";;
+                    esac
+                fi
+            fi
+            if [ "$4" = 00 ] && [ "$KEEP_UNREADABLE" != 1 ]; then rm -f "$FAN_TEST_DIR/$K.failed"; fi
+            case "$K" in Ftst|F0Md|F1Md) echo "$((16#$4))" > "$FAN_TEST_DIR/$K";; esac
             exit 0
         fi
         exit 1
         """#
         try mockScript.write(to: mock, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: mock.path)
-        try "1".write(to: dir.appendingPathComponent("F0Md"), atomically: true, encoding: .utf8)
-        try "1".write(to: dir.appendingPathComponent("F1Md"), atomically: true, encoding: .utf8)
+        for key in ["F0Md", "F1Md"] {
+            let initial = args.first == "fan-auto" ? "1" : "0"
+            try initial.write(to: dir.appendingPathComponent(key), atomically: true, encoding: .utf8)
+        }
+        if environment["HAS_FTST"] == "1" {
+            try "0".write(to: dir.appendingPathComponent("Ftst"), atomically: true, encoding: .utf8)
+        }
         let task = Process(), pipe = Pipe()
         task.executableURL = URL(fileURLWithPath: "/bin/bash")
         task.arguments = [helper.path] + args
@@ -63,7 +88,7 @@ struct FanHelperTests {
     }
     @Test func helperVersionAndInvalidInputNeverWritesSMC() throws {
         let version = try run(["version"])
-        #expect(version.0 == 0 && version.1.contains("HELPER_VERSION:5"))
+        #expect(version.0 == 0 && version.1.contains("HELPER_VERSION:\(PrivilegedHelper.requiredFanVersion)"))
         for args in [["fan-set", "0", "-1"], ["fan-set", "0", "999999999999999"], ["fan-set", "2", "3000"], ["fan-auto", "bad"]] {
             let result = try run(args)
             #expect(result.0 != 0)
@@ -103,5 +128,55 @@ struct FanHelperTests {
         #expect(unsupported.0 != 0)
         #expect(!unsupported.2.contains("F0Tg:"))
         #expect(unsupported.3 == ["0", "0"])
+    }
+
+    @Test func modeWriteMayBeIgnoredOrRejectedWithoutFtst() throws {
+        for behavior in ["ignored", "rejected"] {
+            let result = try run(["fan-set", "0", "3500"], environment: [
+                "DELAY_KEY": "F0Md", "DELAY_WRITES": "2", "BEHAVIOR": behavior
+            ])
+            #expect(result.0 == 0)
+            #expect(result.2.split(separator: "\n") == ["F0Md:01", "F0Md:01", "F0Md:01", "F0Tg:00c05a45"])
+            #expect(result.3 == ["1", "0"])
+        }
+    }
+
+    @Test func delayedModeReadDoesNotRequireAnotherWrite() throws {
+        let result = try run(["fan-set", "all", "3500"], environment: [
+            "DELAY_KEY": "F1Md", "DELAY_WRITES": "1", "BEHAVIOR": "delayed_read", "HAS_FTST": "1"
+        ])
+        #expect(result.0 == 0)
+        #expect(result.2.split(separator: "\n") == ["Ftst:01", "F0Md:01", "F0Tg:00c05a45", "F1Md:01", "F1Tg:00c05a45"])
+        #expect(result.3 == ["1", "1"])
+    }
+
+    @Test func persistentFailureDoesNotWriteTargetAndRestoresBothFans() throws {
+        for (behavior, expected) in [("ignored", FanWriteFailure.modeIgnored), ("rejected", .modeWrite)] {
+            let result = try run(["fan-set", "all", "3500"], environment: [
+                "DELAY_KEY": "F1Md", "DELAY_WRITES": "999", "BEHAVIOR": behavior
+            ])
+            #expect(result.0 == 4)
+            #expect(result.2.contains("F0Tg:00c05a45"))
+            #expect(result.2.split(separator: "\n").filter { $0 == "F1Md:01" }.count == 8)
+            #expect(!result.2.contains("F1Tg:"))
+            #expect(result.3 == ["0", "0"])
+            #expect(result.1.contains("automatic control restored"))
+            let decoded = SMCFanHardware.setResult((result.1, false), fan: 1)
+            guard case .failure(let reason) = decoded else { Issue.record("Unexpected success"); return }
+            #expect(reason == expected)
+        }
+    }
+    @Test func failedReadMustNotUseIntelFallbackOnFloatFans() throws {
+        for persistent in [false, true] {
+            let result = try run(["fan-set", "0", "3500"], environment: [
+                "DELAY_KEY": "F0Md", "DELAY_WRITES": "999", "BEHAVIOR": "unreadable",
+                "KEEP_UNREADABLE": persistent ? "1" : "0"
+            ])
+            #expect(result.0 == 4)
+            #expect(result.1.contains("FAN_SET_ERROR 0 mode_read"))
+            #expect(result.1.contains(persistent ? "NOT confirmed" : "automatic control restored"))
+            #expect(result.2.split(separator: "\n") == ["F0Md:01", "F0Md:00", "F1Md:00"])
+            #expect(result.3 == ["0", "0"])
+        }
     }
 }

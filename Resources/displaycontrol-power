@@ -186,7 +186,7 @@ case "$1" in
         for SUFFIX in Ac Mn Mx Tg Md; do "$SMC" -k "F${ID}${SUFFIX}" -r || exit 3; done
         ;;
     version)
-        echo "HELPER_VERSION:5"
+        echo "HELPER_VERSION:6"
         ;;
     fan-set|fan-auto)
         ACTION="$1"
@@ -239,14 +239,58 @@ case "$1" in
             printf '%s\n' "$live"
         }
 
+        # A successful SMC call can leave F*Md at 0. Allow a delayed read
+        # before retrying the write, even on Macs without the optional Ftst.
+        # Limit the extra work across all fans, below the app's 4s timeout.
+        retries_left=7
+        known_modes=()
+        enter_manual() {
+            local key="F${1}Md" mode wrote=0
+            known_modes[$1]=1
+            while :; do
+                if [ "$wrote" = 0 ]; then
+                    if "$SMC" -k "$key" -w 01 >/dev/null 2>&1; then
+                        wrote=1
+                    else
+                        reason=mode_write
+                    fi
+                fi
+                if [ "$wrote" = 1 ]; then
+                    if mode=$(fan_number "$key"); then
+                        [ "$mode" = 1 ] && return 0
+                        reason=mode_ignored
+                    else
+                        reason=mode_read
+                    fi
+                fi
+                [ "$retries_left" -gt 0 ] || return 1
+                retries_left=$((retries_left - 1))
+                /bin/sleep 0.08 || return 1
+                # Do not keep writing blindly if the mode becomes unreadable.
+                if [ "$wrote" = 1 ] && mode=$(fan_number "$key"); then
+                    [ "$mode" = 1 ] && return 0
+                    [ "$mode" = 0 ] && wrote=0
+                fi
+            done
+        }
+
         auto_one() {
-            local fan="$1" mode base hex live
-            if check_key_exists "F${fan}Md"; then
+            local fan="$1" mode base hex live delay
+            # A previously detected mode key still needs a restore attempt
+            # when its readback is temporarily unavailable during rollback.
+            if [ "${known_modes[$fan]:-0}" = 1 ] || check_key_exists "F${fan}Md"; then
                 "$SMC" -k "F${fan}Md" -w 00 >/dev/null 2>&1 || return 1
-                mode=$(fan_number "F${fan}Md") || return 1
-                [ "$mode" -eq 0 ]
+                for delay in 0 0.05 0.10; do
+                    [ "$delay" = 0 ] || /bin/sleep "$delay"
+                    if mode=$(fan_number "F${fan}Md") && [ "$mode" = 0 ]; then return 0; fi
+                done
+                return 1
             else
-                # Intel Macs without F*Md (e.g. Intel MacBook Air): restore F*Mn baseline.
+                # A failed F*Md read on Apple Silicon must never trigger an
+                # Intel minimum-speed write. Only fpe2 supports that path.
+                local min_info
+                min_info=$("$SMC" -k "F${fan}Mn" -r 2>/dev/null) || return 1
+                case "$min_info" in *'[fpe2]'*) ;; *) return 1 ;; esac
                 base=$(natural_baseline "$fan") || return 1
                 hex=$(fpe2_hex "$base") || return 1
                 "$SMC" -k "F${fan}Mn" -w "$hex" >/dev/null 2>&1 || return 1
@@ -268,11 +312,17 @@ case "$1" in
             [ "$failed" -eq 0 ]
         }
         set_one() {
-            local fan="$1" fmin fmax clamped hex mode info
+            local fan="$1" fmin fmax clamped hex info has_mode=0
+            reason=range
             fmax=$(fan_number "F${fan}Mx") || return 1
             if check_key_exists "F${fan}Md"; then
+                has_mode=1
                 fmin=$(fan_number "F${fan}Mn") || return 1
             else
+                reason=mode_read
+                info=$("$SMC" -k "F${fan}Mn" -r 2>/dev/null) || return 1
+                case "$info" in *'[fpe2]'*) ;; *) return 1 ;; esac
+                reason=range
                 fmin=$(natural_baseline "$fan") || return 1
             fi
             [ "$fmax" -gt 0 ] && [ "$fmin" -le "$fmax" ] && [ "$fmax" -le 100000 ] || return 1
@@ -280,7 +330,8 @@ case "$1" in
             [ "$clamped" -ge "$fmin" ] || clamped="$fmin"
             [ "$clamped" -le "$fmax" ] || clamped="$fmax"
 
-            if check_key_exists "F${fan}Md"; then
+            reason=target_format
+            if [ "$has_mode" = 1 ]; then
                 info=$("$SMC" -k "F${fan}Tg" -r 2>/dev/null) || return 1
                 case "$info" in
                     *'[flt '*)
@@ -291,14 +342,12 @@ case "$1" in
                         ;;
                     *) return 1 ;;
                 esac
-                "$SMC" -k "F${fan}Md" -w 01 >/dev/null 2>&1 || return 1
-                mode=$(fan_number "F${fan}Md") || return 1
-                [ "$mode" -eq 1 ] || return 1
+                enter_manual "$fan" || return 1
+                reason=target_write
                 "$SMC" -k "F${fan}Tg" -w "$hex" >/dev/null 2>&1
             else
-                info=$("$SMC" -k "F${fan}Mn" -r 2>/dev/null) || return 1
-                case "$info" in *'[fpe2]'*) ;; *) return 1 ;; esac
                 hex=$(fpe2_hex "$clamped") || return 1
+                reason=target_write
                 "$SMC" -k "F${fan}Mn" -w "$hex" >/dev/null 2>&1
             fi
         }
@@ -318,12 +367,14 @@ case "$1" in
             echo "FAN_AUTO_OK"
         else
             FAILED=0
+            reason=test_mode
+            failed_fan="$ID"
             if check_key_exists Ftst; then "$SMC" -k Ftst -w 01 >/dev/null 2>&1 || FAILED=1; fi
             if [ "$FAILED" -eq 0 ]; then
                 if [ "$ID" = "all" ]; then
                     I=0
                     while [ "$I" -lt "$FNUM" ]; do
-                        set_one "$I" || { FAILED=1; break; }
+                        set_one "$I" || { failed_fan="$I"; FAILED=1; break; }
                         I=$((I + 1))
                     done
                 else
@@ -331,6 +382,7 @@ case "$1" in
                 fi
             fi
             if [ "$FAILED" -ne 0 ]; then
+                echo "FAN_SET_ERROR $failed_fan $reason"
                 if auto_all; then echo "ERROR: fan set failed; automatic control restored";
                 else echo "ERROR: fan set failed; automatic control NOT confirmed"; fi
                 exit 4
